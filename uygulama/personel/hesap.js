@@ -6,9 +6,12 @@
  *               durum: 'bekliyor' | 'onaylandi' | 'reddedildi' | 'tamamlandi', karar: { kim, tarih, not },
  *               izin:    izinTur ('yillik' | 'mazeret' | 'raporlu' | 'ucretsiz'), bas, bit, gun, aciklama, rapor: [ek]
  *               malzeme: kalemler: [{ ad, adet, birim, not }], acil (eski kayıtlarda neden)
- *               ariza:   yer, aciklama, foto: [ek], durdu }
+ *               ariza:   yer, aciklama, foto: [ek], durdu
+ *               diger:   konu, aciklama, acil (genel talep: satın alma, abonelik, eğitim, yazılım…; 2.1) }
  *   bildirim  { no: BD-YYYY-NNNN, tur: 'ramak' | 'oneri' | 'sikayet', isimsiz, sahip (isimsizde ''), takipKodu, tarih,
- *               metin, yer, foto: [ek], durum: 'yeni' | 'okundu' | 'onlem' | 'kapandi', cevap }
+ *               metin, yer, foto: [ek], durum: BILDIRIM_DURUM anahtarları, cevap (2.1 öncesi tek cevap) }
+ *   mesaj     { kayit (talep/bildirim anahtarı), koleksiyon, metin, kim (isimsizde ''), isimsiz, tarih } — kayıt üzerindeki yazışma (2.1).
+ *             Onay yetkilisi her kayda, sahibi kendi kaydına yazar; isimsiz bildirimin sahibi takip koduyla (sunucu işlevi isimsiz_mesaj).
  *   kisi      { ad, iseBaslama }
  *
  * Yıllık izin hakkı (İş Kanunu 53): kıdem 1–5 yıl (5 dahil) 14 gün, 5–15 yıl 20 gün, 15 yıl ve üstü 26 gün.
@@ -27,6 +30,7 @@
     { id: 'malzeme', ad: 'Malzeme isteği', adEn: 'Material request', kisa: 'Malzeme', kisaEn: 'Material', ikon: 'kutu' },
     { id: 'ariza', ad: 'Arıza bildirimi', adEn: 'Fault report', kisa: 'Arıza', kisaEn: 'Fault', ikon: 'ayar' },
     { id: 'numune', ad: 'Numune stok bildirimi', adEn: 'Sample stock report', kisa: 'Numune stoku', kisaEn: 'Sample stock', ikon: 'dolum' },
+    { id: 'diger', ad: 'Genel talep', adEn: 'Other request', kisa: 'Genel', kisaEn: 'Other', ikon: 'liste' },
   ];
   const BIRIMLER = [
     { id: 'adet', ad: 'Adet', adEn: 'Piece' }, { id: 'kutu', ad: 'Kutu', adEn: 'Box' },
@@ -55,12 +59,22 @@
     reddedildi: { ad: 'Reddedildi', adEn: 'Declined', rozet: 'yok', ikon: 'yasak' },
     tamamlandi: { ad: 'Tamamlandı', adEn: 'Done', rozet: 'iyi', ikon: 'tik' },
   };
+  /* 2.1 (kullanıcı önerisi): "Okundu / Önlem alındı" dışında karar seçenekleri. 'okundu' eski kayıtlarda kalır, yeni seçimde yok.
+     'onlem' anahtarı eski kayıtlarla uyum için korunur; adı "Uygulandı / önlem alındı". */
   const BILDIRIM_DURUM = {
     yeni: { ad: 'Yeni', adEn: 'New', rozet: 'kritik', ikon: 'saat' },
     okundu: { ad: 'Okundu', adEn: 'Read', rozet: 'bilgi', ikon: 'goz' },
-    onlem: { ad: 'Önlem alındı', adEn: 'Action taken', rozet: 'iyi', ikon: 'daire_tik' },
+    degerlendiriliyor: { ad: 'Değerlendiriliyor', adEn: 'Under review', rozet: 'bilgi', ikon: 'goz' },
+    gundemde: { ad: 'Gündeme alındı', adEn: 'On the agenda', rozet: 'bilgi', ikon: 'liste' },
+    kabul: { ad: 'Kabul edildi', adEn: 'Accepted', rozet: 'iyi', ikon: 'daire_tik' },
+    devam: { ad: 'Devam ediyor', adEn: 'In progress', rozet: 'bilgi', ikon: 'saat' },
+    onlem: { ad: 'Uygulandı / önlem alındı', adEn: 'Done / action taken', rozet: 'iyi', ikon: 'daire_tik' },
+    reddedildi: { ad: 'Reddedildi', adEn: 'Declined', rozet: 'yok', ikon: 'yasak' },
     kapandi: { ad: 'Kapandı', adEn: 'Closed', rozet: '', ikon: 'tik' },
   };
+  const BILDIRIM_KARARLARI = ['degerlendiriliyor', 'gundemde', 'kabul', 'devam', 'onlem', 'reddedildi', 'kapandi'];
+  /* Bildirim artık "açık" sayılmaz: sonuçlanmış durumlar. */
+  const BILDIRIM_SONUC = ['onlem', 'reddedildi', 'kapandi'];
   const bul = (liste, id) => liste.find((x) => x.id === id) || liste[0];
   const talepTuru = (id) => bul(TALEP_TURLERI, id);
   const bildirimTuru = (id) => bul(BILDIRIM_TURLERI, id);
@@ -105,6 +119,14 @@
   const bekleyenler = (d) => talepler(d).filter((t) => t.durum === 'bekliyor');
   const yeniBildirimler = (d) => bildirimler(d).filter((t) => t.durum === 'yeni');
 
+  /* Kayıt üzerindeki yazışma (eskiden zamana göre). 2.1 öncesi tek "cevap" alanı ve talep kararı notu yazışmanın başında gösterilir. */
+  const mesajlar = (d, kayitId) => d.kayitlar('mesaj').filter((m) => m.kayit === kayitId && m.metin).sort((a, b) => a._olusturma - b._olusturma);
+  /* Kaydın sahibinden gelip yönetimin henüz cevaplamadığı son mesaj (onay yetkilisinin "cevap bekleyen" listesi için). */
+  function sahipMesajiBekliyor(d, kayit, yonetimAdi) {
+    const son = mesajlar(d, kayit.id).at(-1);
+    return !!son && (son.isimsiz || (son.kim && son.kim !== yonetimAdi && son.kim === kayit.sahip));
+  }
+
   /* Kişinin bu izin yılındaki yıllık izin durumu. kullanilan: onaylanmış; bekleyen: onay bekleyen. */
   function izinDurumu(d, ad, tarih = bugun()) {
     const k = kisiBul(d, ad);
@@ -134,15 +156,17 @@
     }
     if (t.tur === 'malzeme') return (t.kalemler || []).map(kalemYazi).join(', ') || c('Malzeme', 'Material');
     if (t.tur === 'numune') return [adi(stokTuru(t.stokTur)), t.aciklama].filter(Boolean).join(' · ');
+    if (t.tur === 'diger') return [t.konu, t.aciklama].filter(Boolean).join(' · ');
     return [t.yer, t.aciklama].filter(Boolean).join(' · ');
   }
 
   /* Yönetim kenar menüsü ve karşılama ekranı için sayaç: karar bekleyen talepler + okunmamış bildirimler. */
-  const dikkatSayisi = (d) => bekleyenler(d).length + yeniBildirimler(d).length;
+  const dikkatSayisi = (d, yonetimAdi) => bekleyenler(d).length + yeniBildirimler(d).length
+    + [...talepler(d), ...bildirimler(d)].filter((x) => x.durum !== 'bekliyor' && x.durum !== 'yeni' && sahipMesajiBekliyor(d, x, yonetimAdi)).length;
 
   NT.personel = {
-    c, adi, TALEP_TURLERI, BILDIRIM_TURLERI, IZIN_TURLERI, TALEP_DURUM, BILDIRIM_DURUM, BIRIMLER, STOK_TURLERI, talepTuru, bildirimTuru, izinTuru, stokTuru, kalemYazi,
+    c, adi, TALEP_TURLERI, BILDIRIM_TURLERI, IZIN_TURLERI, TALEP_DURUM, BILDIRIM_DURUM, BILDIRIM_KARARLARI, BILDIRIM_SONUC, BIRIMLER, STOK_TURLERI, talepTuru, bildirimTuru, izinTuru, stokTuru, kalemYazi,
     gunEkle, gunSay, kidemYili, yillikHak, izinYili, kisiler, kisiBul, talepler, bildirimler, benimTaleplerim, bekleyenler, yeniBildirimler,
-    izinDurumu, takipKodu, talepOzet, dikkatSayisi,
+    izinDurumu, takipKodu, talepOzet, dikkatSayisi, mesajlar, sahipMesajiBekliyor,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

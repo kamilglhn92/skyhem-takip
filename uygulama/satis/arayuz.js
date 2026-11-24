@@ -373,6 +373,25 @@
     </div>`;
   }
 
+  /* Tek kalemli IBC/varil siparişi yazılırken Üretim Stoku'nda bu ürün ve batch'ten kaç hazır kap olduğunu ve kalan için dolum gerekip gerekmediğini gösterir. */
+  function StokUyarisi({ k }) {
+    const [stok, setStok] = useState(null);
+    useEffect(() => {
+      let acik = true;
+      NT.stokAkisi.depoAc().then((sd) => { if (acik) setStok(NT.uretimStoku.hesapla(sd)); sd.kapat?.(); }).catch(() => { if (acik) setStok(false); });
+      return () => { acik = false; };
+    }, []);
+    if (stok === false) return null;
+    if (!stok) return html`<div class="uyari-kutu bilgi st-stok-uyari">${cevir('Üretim Stoku kontrol ediliyor…')}</div>`;
+    const A = NT.stokAkisi, adet = sayi(k.adet);
+    const hazir = [...stok.ibcler.values()].filter((i) => i.durum === 'serbest' && i.ambalaj === k.ambalaj && A.eslesir(k, i.urun, i.partiler)).length;
+    const tank = [...stok.kaynaklar.values()].some((x) => x.tur === 'isotank' && x.cins === 'urun' && x.gram > 0 && A.eslesir(k, x.urun, x.partiler.keys()));
+    const kalan = Math.max(0, adet - hazir), amb = cevir(k.ambalaj);
+    const ilk = NT.dil.m('Stokta bu ürün ve batch’ten {0} hazır {1} var', hazir, amb);
+    if (!kalan) return html`<div class="uyari-kutu iyi st-stok-uyari"><${Ikon} ad="daire_tik" /><span>${ilk}; ${cevir('sipariş stoktan karşılanır. Kaydettikten sonra Stoktan hazırla ile ayırın.')}</span></div>`;
+    if (!tank) return html`<div class="uyari-kutu yok st-stok-uyari" role="alert"><${Ikon} ad="uyari" /><span>${ilk}; ${NT.dil.m('kalan {0} için dolum yapılacak uygun isotank yok.', kalan)}</span></div>`;
+    return html`<div class="uyari-kutu kritik st-stok-uyari"><${Ikon} ad="dolum" /><span>${ilk}; ${NT.dil.m('kalan {0} için kaydettikten sonra Stoktan hazırla’da isotank seçin, dolum emri açılır.', kalan)}</span></div>`;
+  }
   function SevkFormu({ kayit, on = {}, kapat }) {
     const d = depo();
     const [f, setF] = useState(() => {
@@ -460,6 +479,7 @@
         <div class="s12">${f.kalemler.map((k, i) => html`<${KalemSatiri} key=${i} i=${i} k=${k} d=${d} degis=${(y) => s('kalemler')(f.kalemler.map((x, j) => (j === i ? y : x)))}
             sil=${f.kalemler.length > 1 ? () => s('kalemler')(f.kalemler.filter((_, j) => j !== i)) : null} />`)}
           ${denendi && hatalar.kalem && html`<div class="hata-yazi" style="margin-top:6px">${cevir(hatalar.kalem)}</div>`}
+          ${!kayit?.stokPlan && NT.stokAkisi.destekler({ kalemler: f.kalemler.map((k) => ({ ...k, adet: sayi(k.adet) })) }) && String(f.kalemler[0].urun).trim() && html`<${StokUyarisi} k=${{ ...f.kalemler[0], adet: sayi(f.kalemler[0].adet) }} />`}
           <button type="button" class="d kucuk-d" style="margin-top:10px" onClick=${() => { const son = f.kalemler[f.kalemler.length - 1]; s('kalemler')([...f.kalemler, bosKalem(d, son)]); }}><${Ikon} ad="arti" boyut=${15} />${cevir("Kalem ekle (başka parti / ambalaj)")}</button>
           <${Oneri} id="st-urunler" liste=${S.urunler(d)} /><${Oneri} id="st-ulkeler" liste=${K.ulkeler()} /></div>
 

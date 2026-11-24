@@ -396,7 +396,23 @@
   const uygulamaOnerisiYaz = (panel, metin) => istek('', 'uygulama_onerileri', {
     method: 'POST', govde: { panel, metin }, prefer: 'return=minimal',
   });
-  const uygulamaOnerileriniOku = (offset, limit) => istek('', `uygulama_onerileri?select=id,panel,metin,gonderen,olusturuldu&order=olusturuldu.desc,id.desc&offset=${offset}&limit=${limit}`);
+  /* suzgec: PostgREST koşulu (örn. "gonderen=eq.Ad", "durum=in.(kabul,devam)"). Görebileceğini sunucu belirler (surum-2-1-talep-oneri.sql). */
+  const oneriSorgusu = (alanlar, offset, limit, suzgec) => `uygulama_onerileri?select=${alanlar}&order=olusturuldu.desc,id.desc&offset=${offset}&limit=${limit}${suzgec ? '&' + suzgec : ''}`;
+  async function uygulamaOnerileriniOku(offset, limit, suzgec = '') {
+    try {
+      return await istek('', oneriSorgusu('id,panel,metin,gonderen,olusturuldu,durum,karar_notu,karar_veren,karar_tarihi', offset, limit, suzgec));
+    } catch (e) {
+      // 2.1 sunucu kuralı (karar sütunları) yayın gününe kadar canlıda yok: eski sütunlarla oku, hepsi "Yeni" görünür.
+      if (e.name !== 'SunucuHatasi' || !/42703|column/i.test(e.detay || '')) throw e;
+      const kayitlar = await istek('', oneriSorgusu('id,panel,metin,gonderen,olusturuldu', offset, limit, suzgec.startsWith('durum=') ? '' : suzgec));
+      return kayitlar.map((x) => ({ ...x, durum: 'yeni' }));
+    }
+  }
+  /* Karar ve silme yalnız onay yetkilisinde (sunucu kuralı). */
+  const uygulamaOnerisiKarar = (id, durum, karar_notu) => istek('', 'uygulama_onerileri?id=eq.' + encodeURIComponent(id), {
+    method: 'PATCH', govde: { durum, karar_notu }, prefer: 'return=minimal',
+  });
+  const uygulamaOnerisiSil = (id) => istek('', 'uygulama_onerileri?id=eq.' + encodeURIComponent(id), { method: 'DELETE', prefer: 'return=minimal' });
   const surumOkunduMu = async (surum) =>
     (await istek('', 'uygulama_surum_okuma?select=surum&surum=eq.' + encodeURIComponent(surum), { sure: 7000 })).length > 0;
   const surumOkunduYaz = (surum) => istek('', 'uygulama_surum_okuma', {
@@ -405,5 +421,5 @@
   const surumNotlari = async (surum, kod) => (
     await istek(kod, 'uygulama_surum?select=notlar&surum=eq.' + encodeURIComponent(surum), { sure: 7000 })
   )[0]?.notlar || '';
-  NT.bulut = { kodDogrula, SUNUCU, uygulamaOnerisiYaz, uygulamaOnerileriniOku, surumOkunduMu, surumOkunduYaz, surumNotlari };
+  NT.bulut = { kodDogrula, SUNUCU, uygulamaOnerisiYaz, uygulamaOnerileriniOku, uygulamaOnerisiKarar, uygulamaOnerisiSil, surumOkunduMu, surumOkunduYaz, surumNotlari };
 })();

@@ -4,7 +4,7 @@
  * Koleksiyonlar:
  *   kayit  { no: EN-YYYY-NNNN, tarih (fatura / sayaç okuma tarihi; ayı dönemdir), tip: 'elektrik' | 'dogalgaz',
  *            miktar, birim: 'kWh' | 'm3' (elektrik hep kWh; doğalgaz faturadaki birimle), tutar (USD), notlar, belge: [dosyalar] }
- *   ayar   'genel' { tedarikci, katsayi }   — katsayi: 1 m³ doğalgaz kaç kWh (varsayılan 10,64)
+ *   ayar   'genel' { tedarikci, katsayi }   — katsayi: sayaçtaki 1 m³ (Nm³) doğalgaz kaç kWh (varsayılan 14,41, DESBAŞ 2026 faturaları)
  *
  * Doğalgaz hangi birimle girilirse diğeri katsayıyla hesaplanır; iki kaynak kWh üzerinden karşılaştırılır.
  * "Son 12 ay" bugüne göre değil, son kayıtlı aya göre sayılır (eksik aylar girildikçe kendiliğinden kayar).
@@ -22,8 +22,8 @@
     { id: 'dogalgaz', ad: 'Doğalgaz', birim: 'm3', renk: 'var(--gr-2)', ikon: 'alev' },
   ];
   const tipBul = (id) => TIPLER.find((t) => t.id === id) || TIPLER[0];
-  const BIRIM_YAZ = { kWh: 'kWh', m3: 'm³' };
-  const VARSAYILAN = { tedarikci: 'DESBAŞ', katsayi: 10.64 };
+  const BIRIM_YAZ = { kWh: 'kWh', m3: 'Nm³' }; // doğalgazda m3 = sayaç değeri (Nm³); faturalanan tüketim Sm³ `fatura.sm3`'tedir
+  const VARSAYILAN = { tedarikci: 'DESBAŞ', katsayi: 14.41 }; // 1 Nm³ (sayaç m³'ü) = 14,41 kWh: 2026 DESBAŞ faturalarının ortalaması (basınç düzeltmeli)
   const AY_ADLARI = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
   const AY_KISA = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
   const ayAdi = (ay) => `${NT.dil?.t(AY_ADLARI[+ay.slice(5, 7) - 1]) ?? AY_ADLARI[+ay.slice(5, 7) - 1]} ${ay.slice(0, 4)}`;
@@ -42,7 +42,8 @@
 
   /* Kaydın geçerli birimi: elektrik her zaman kWh; doğalgaz kWh seçilmediyse m³. */
   const birimi = (k) => (k.tip === 'dogalgaz' ? (k.birim === 'kWh' ? 'kWh' : 'm3') : 'kWh');
-  const kwh = (k, katsayi) => (birimi(k) === 'm3' ? sayi(k.miktar) * katsayi : sayi(k.miktar));
+  /* Faturadan okunan kayıtta gerçek kWh faturada yazar (basınç düzeltmeli); diğerlerinde katsayıyla hesaplanır. */
+  const kwh = (k, katsayi) => (sayi(k.fatura?.kwh) > 0 ? sayi(k.fatura.kwh) : birimi(k) === 'm3' ? sayi(k.miktar) * katsayi : sayi(k.miktar));
   const m3 = (k, katsayi) => (k.tip !== 'dogalgaz' ? null : birimi(k) === 'm3' ? sayi(k.miktar) : sayi(k.miktar) / katsayi);
 
   /* Hesaba giren kayıtlar (tarihi ve tipi olanlar), tarih sırasıyla; her biri hesaplanmış değerleriyle. */
@@ -53,15 +54,16 @@
       .map((k) => {
         const e = kwh(k, kat);
         const usd = sayi(k.tutar);
-        return { k, ay: k.tarih.slice(0, 7), kwh: e, m3: m3(k, kat), usd, fiyat: e > 0 ? usd / e : null };
+        const sm3 = k.tip === 'dogalgaz' && k.fatura && k.fatura.sm3 != null ? sayi(k.fatura.sm3) : null;
+        return { k, ay: k.tarih.slice(0, 7), kwh: e, m3: m3(k, kat), sm3, usd, fiyat: e > 0 ? usd / e : null };
       });
   }
 
-  const bosAy = (ay) => ({ ay, elektrik: { kwh: 0, usd: 0, n: 0 }, dogalgaz: { kwh: 0, m3: 0, usd: 0, n: 0 }, kwh: 0, usd: 0, n: 0 });
+  const bosAy = (ay) => ({ ay, elektrik: { kwh: 0, usd: 0, n: 0 }, dogalgaz: { kwh: 0, m3: 0, sm3: 0, sm3Eksik: 0, usd: 0, n: 0 }, kwh: 0, usd: 0, n: 0 });
   function ekle(x, s) {
     const t = x[s.k.tip];
     t.kwh += s.kwh; t.usd += s.usd; t.n++;
-    if (s.k.tip === 'dogalgaz') t.m3 += s.m3;
+    if (s.k.tip === 'dogalgaz') { t.m3 += s.m3; if (s.sm3 == null) t.sm3Eksik++; else t.sm3 += s.sm3; }
     x.kwh += s.kwh; x.usd += s.usd; x.n++;
     return x;
   }
@@ -83,7 +85,7 @@
     const t = bosAy('');
     for (const x of liste) {
       for (const tip of ['elektrik', 'dogalgaz']) { t[tip].kwh += x[tip].kwh; t[tip].usd += x[tip].usd; t[tip].n += x[tip].n; }
-      t.dogalgaz.m3 += x.dogalgaz.m3; t.kwh += x.kwh; t.usd += x.usd; t.n += x.n;
+      t.dogalgaz.m3 += x.dogalgaz.m3; t.dogalgaz.sm3 += x.dogalgaz.sm3; t.dogalgaz.sm3Eksik += x.dogalgaz.sm3Eksik; t.kwh += x.kwh; t.usd += x.usd; t.n += x.n;
     }
     return t;
   }
@@ -121,6 +123,34 @@
     return ys.map((yil) => {
       const hucre = AY_KISA.map((_, i) => { const x = l.find((y) => y.ay === `${yil}-${String(i + 1).padStart(2, '0')}`); return x ? al(x) : null; });
       return { yil, aylar: hucre, toplam: hucre.reduce((t, v) => t + (v || 0), 0) };
+    });
+  }
+
+  /* Rapor "yılın hikâyesi": seçili yılın 12 ayı, geçen yılın aynı dönemi (yılın son kayıtlı ayına kadar), en pahalı ay, birim fiyatlar ve faturadan okunan doğalgaz TL/Sm³. */
+  function yilOzeti(d, yil) {
+    const l = aylar(d);
+    const ayKayit = (ay) => l.find((x) => x.ay === ay) || bosAy(ay);
+    const ayAdlari = (y) => AY_KISA.map((_, i) => `${y}-${String(i + 1).padStart(2, '0')}`);
+    const buYil = ayAdlari(yil).map(ayKayit);
+    const sonAy = buYil.reduce((s, x, i) => (x.n ? i : s), -1);
+    if (sonAy < 0) return null;
+    const oncekiAylar = ayAdlari(String(+yil - 1)).slice(0, sonAy + 1).map(ayKayit);
+    const t = topla(buYil), o = topla(oncekiAylar);
+    const gaz = satirlar(d).filter((s) => s.ay.startsWith(yil + '-') && sayi(s.k.fatura?.tlSm3) > 0);
+    return {
+      yil, aylar: buYil, toplam: t, sonAy, onceki: o,
+      degisim: o.usd > 0 ? t.usd / o.usd - 1 : null,
+      enPahali: buYil.reduce((m, x) => (x.usd > m.usd ? x : m), buYil[0]),
+      elFiyat: bol(t.elektrik.usd, t.elektrik.kwh), elFiyatOnceki: bol(o.elektrik.usd, o.elektrik.kwh),
+      gazTl: gaz.length ? { ilk: sayi(gaz[0].k.fatura.tlSm3), son: sayi(gaz[gaz.length - 1].k.fatura.tlSm3), ilkAy: gaz[0].ay, sonAy: gaz[gaz.length - 1].ay } : null,
+    };
+  }
+  /* Yıl yarışı: her yılın Ocak'tan itibaren birikmiş USD'si; yılın son kayıtlı ayında biter. */
+  function yaris(d) {
+    return yillar(d).map(({ yil }) => {
+      const o = yilOzeti(d, yil);
+      let birikim = 0;
+      return { yil, noktalar: o.aylar.slice(0, o.sonAy + 1).map((x) => (birikim += x.usd)) };
     });
   }
 
@@ -162,5 +192,5 @@
     return eksik ? [{ metin: (NT.dil?.m("{0} ayın enerji kaydı girilmedi", eksik) ?? `${eksik} ayın enerji kaydı girilmedi`), sekme: 'kayitlar' }] : [];
   }
 
-  NT.enerji = { TIPLER, tipBul, BIRIM_YAZ, VARSAYILAN, AY_ADLARI, AY_KISA, ayAdi, ayKisa, ayKaydir, ayar, birimi, kwh, m3, satirlar, aylar, sonAy, pencere, topla, son12, yillar, matris, uyarilar, eksikAy, dolar, ozet, dikkat };
+  NT.enerji = { TIPLER, tipBul, BIRIM_YAZ, VARSAYILAN, AY_ADLARI, AY_KISA, ayAdi, ayKisa, ayKaydir, ayar, birimi, kwh, m3, satirlar, aylar, sonAy, pencere, topla, son12, yillar, matris, yilOzeti, yaris, uyarilar, eksikAy, dolar, ozet, dikkat };
 })(typeof window !== 'undefined' ? window : globalThis);

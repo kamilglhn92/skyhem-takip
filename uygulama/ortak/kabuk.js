@@ -312,7 +312,7 @@
       <div style="display:flex;justify-content:center;margin-top:16px"><${AnaEkranLinki} /></div></main></div></div>`;
     return html`<div class=${'tz-iskelet tz-m-' + b.modul.id}>
       <aside class="tz-yan">
-        <a class="tz-marka" href=${'#/' + sekmeler[0].id}><img src="uygulama/ortak/logo.svg" alt="SKYHEM" /><span>${cevir(b.modul.ad)}</span></a>
+        <a class="tz-marka" href=${NT.ui.panelSecimiAdresi()} title=${cevir('Paneller', 'Panels')}><img src="uygulama/ortak/logo.svg" alt="SKYHEM" /><span>${cevir(b.modul.ad)}</span></a>
         ${ayar.geri ? html`<a class="tz-anaekran" href=${ayar.geri.adres}>← ${ayar.geri.yazi}</a>` : html`<${AnaEkranLinki} />`}
         <nav class="tz-menu" aria-label=${cevir("Sayfalar")}>${sekmeler.map((s) => {
           const n = s.sayac ? s.sayac(d) : 0;

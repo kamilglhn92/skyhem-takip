@@ -34,6 +34,11 @@
         kim(karar.kim);
         await kaydet([{ c: 'talep', k, v: { no, sahip, tarih: g(gun), ...v, durum: karar.durum, karar: { kim: karar.kim, tarih: g(gun + 1), not: karar.not || '' } } }], g(gun + 1));
       }
+      return k;
+    };
+    const mesaj = async (kayit, koleksiyon, ad, metin, gun) => {
+      kim(ad);
+      await kaydet([{ c: 'mesaj', k: uid(), v: { kayit, koleksiyon, metin, kim: ad, isimsiz: false, tarih: g(gun) } }], g(gun));
     };
     const izin = (izinTur, bas, bit, aciklama) => ({ tur: 'izin', izinTur, bas, bit, gun: P.gunSay(bas, bit, izinTur), aciklama, rapor: [] });
 
@@ -56,6 +61,10 @@
     kim('Ali Şahin');
     await kaydet([{ c: 'bildirim', k: uid(), v: { no: K.yeniNo(d, 'bildirim', 'BD', g(-12)), tur: 'oneri', isimsiz: false, sahip: 'Ali Şahin', takipKodu: P.takipKodu(), tarih: g(-12),
       metin: 'Dolum alanına ikinci bir göz duşu konulabilir; mevcut olan uzak kalıyor.', yer: 'Dolum alanı', foto: [], durum: 'onlem', cevap: 'Sipariş verildi, ay sonuna kadar takılacak.' } }], g(-12));
+    /* 2.1: genel talep ve kayıt üzerinde yazışma örneği */
+    const genel = await talep('Ahmet Kaya', -3, { tur: 'diger', konu: 'Forklift eğitimi', aciklama: 'Forklift ehliyeti için eğitime katılmak istiyorum. Bir sonraki dönem ne zaman açılıyor?', acil: false });
+    await mesaj(genel, 'talep', 'Farukcan Bey', 'Ocak döneminde açılıyor; kontenjanı sorup döneceğim.', -2);
+    await mesaj(genel, 'talep', 'Ahmet Kaya', 'Teşekkürler, haber bekliyorum.', -1);
     for (const [e, tarih] of zamanli) {
       const z = Date.parse(tarih + 'T09:00:00') + ((e.id.charCodeAt(0) * 7919) % (8 * 3600e3));
       e.t = tarih >= bg ? Math.min(z, Date.now() - 60e3) : z;
@@ -72,11 +81,11 @@
 
   /* Sunumun sabit örnek duyuruları (kayda yazılmaz; portal ve personel paneli birlikte gösterir). */
   const ORNEK_DUYURULAR = [
-    { id: 'ornek-duyuru-1', tarih: '2026-11-13', baslik: ['Kasım yemek menüsü', 'November meal menu'], ozet: ['Günlük ve aylık menü personel panelinde.', 'Daily and monthly menus are in the staff panel.'],
+    { id: 'ornek-duyuru-1', tarih: '2026-11-13', bitis: '2026-11-30', sure: '1ay', baslik: ['Kasım yemek menüsü', 'November meal menu'], ozet: ['Günlük ve aylık menü personel panelinde.', 'Daily and monthly menus are in the staff panel.'],
       metin: ['Personel panelinde Yemek menüsü kartını açın. Üst bölümde bugünün öğle ve akşam yemekleri, altında aylık menü yer alır. Aylık tablodan istediğiniz güne dokunarak ayrıntısını görebilirsiniz.', 'Open Meal menu in the staff panel. Today’s lunch and dinner appear at the top, followed by the monthly menu. Select a day to see its details.'] },
-    { id: 'ornek-duyuru-2', tarih: '2026-11-12', ornekGorsel: true, baslik: ['Numune raf sayımı', 'Sample stocktake'], ozet: ['Boş şişeleri ve dolu numuneleri kontrol edin.', 'Check empty bottles and filled samples.'],
+    { id: 'ornek-duyuru-2', tarih: '2026-11-12', bitis: '2026-11-28', sure: '2hafta', ornekGorsel: true, baslik: ['Numune raf sayımı', 'Sample stocktake'], ozet: ['Boş şişeleri ve dolu numuneleri kontrol edin.', 'Check empty bottles and filled samples.'],
       metin: ['Numune Takip’te Raf sayımı’nı açıp saydığınız rafı seçin. Boş şişe adedini, tam dolu kapları ve varsa açık kapta kalan litreyi girin. Kaydettiğiniz fark iki panelde de stoğa yansır.', 'Open Stocktake in Sample Tracking and select the shelf. Enter empty bottles, full containers, and any litres remaining in an open container. Saved adjustments appear in both panels.'] },
-    { id: 'ornek-duyuru-3', tarih: '2026-11-11', baslik: ['Malzeme taleplerinde kalem notu', 'Notes on material request items'], ozet: ['Her malzeme için birim ve isteğe bağlı not girilebilir.', 'Each item can have its own unit and optional note.'],
+    { id: 'ornek-duyuru-3', tarih: '2026-11-11', bitis: '', sure: 'suresiz', baslik: ['Malzeme taleplerinde kalem notu', 'Notes on material request items'], ozet: ['Her malzeme için birim ve isteğe bağlı not girilebilir.', 'Each item can have its own unit and optional note.'],
       metin: ['Malzeme isteğinde her kalemin birimini seçin. Beden, ölçü veya kullanım yeri gibi bilgiler için kalemin altındaki Not ekle düğmesini kullanın. Yönetim notu ilgili kalemin yanında görür.', 'Choose a unit for each item in a material request. Use Add note for details such as size, dimensions, or where it will be used. Management sees the note beside the item.'] },
   ];
 

@@ -2,8 +2,6 @@
 .en-tip { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; font-size: 13px; white-space: nowrap; }
 .en-tip.elektrik, .en-ik.elektrik { color: var(--gr-1); }
 .en-tip.dogalgaz, .en-ik.dogalgaz { color: var(--gr-2); }
-.en-tablo td { white-space: nowrap; }
-.en-tablo td.kucuk { white-space: normal; min-width: 120px; color: var(--ikincil); }
 
 /* Kayıt penceresi */
 .en-tipler { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
@@ -44,12 +42,123 @@
 .en-durum > div { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13.5px; color: var(--ikincil); }
 .en-durum .rozet { flex: none; }
 
-/* Yıl × ay tabloları */
-.en-matris th, .en-matris td { padding: 8px 9px; white-space: nowrap; }
-.en-matris td { border-radius: 0; }
+/* Fatura bırakma alanı */
+.en-birak { display: flex; align-items: center; gap: 10px; cursor: pointer; color: var(--ana-koyu); border: 1.5px dashed var(--ana-cizgi); border-radius: 12px; background: var(--ana-acik); transition: background .15s, border-color .15s; }
+.en-birak:hover, .en-birak.surukle { border-color: var(--ana); background: color-mix(in srgb, var(--ana) 14%, var(--yuzey)); }
+.en-birak:focus-within { outline: 2px solid var(--ana); outline-offset: 2px; }
+.en-birak.mesgul { cursor: progress; opacity: .75; }
+.en-birak.buyuk { padding: 16px 20px; margin-bottom: 16px; border-radius: 18px; }
+.en-birak.buyuk .ne { flex: 1; min-width: 0; }
+.en-birak.buyuk b { display: block; font: 700 16px var(--baslik); color: var(--murekkep); }
+.en-birak.buyuk small { display: block; font-size: 13px; color: var(--ikincil); }
+.en-birak.buyuk .d { flex: none; pointer-events: none; }
+.en-birak:not(.buyuk) { padding: 6px 10px; font-size: 12.5px; font-weight: 600; }
 
+/* Kayıtlar: aylık fatura akışı */
+.en-yil { margin-top: 18px; }
+.en-yil-bas { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin: 0 0 10px; padding: 0 2px; }
+.en-yil-bas h2 { margin: 0; font: 800 26px var(--baslik); color: var(--murekkep); }
+.en-yil-bas span { font-size: 13px; color: var(--soluk); font-variant-numeric: tabular-nums; }
+.en-ay { display: grid; grid-template-columns: 86px minmax(0, 1fr); gap: 12px; padding: 8px 0; border-top: 1px solid var(--cizgi); }
+.en-ay-ad { padding-top: 10px; }
+.en-ay-ad b { display: block; font: 700 15px var(--baslik); color: var(--murekkep); }
+.en-ay-ad small { display: block; font-size: 12px; color: var(--soluk); font-variant-numeric: tabular-nums; }
+.en-fisler { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.en-fis { position: relative; display: flex; flex-direction: column; gap: 3px; min-width: 0; text-align: left; padding: 11px 14px 12px 17px; border: 1px solid var(--cizgi); border-radius: 14px; background: var(--yuzey); color: var(--ikincil); font: inherit; overflow: hidden; }
+.en-fis::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; }
+.en-fis.elektrik::before { background: var(--gr-1); }
+.en-fis.dogalgaz::before { background: var(--gr-2); }
+.en-fis.dolu { cursor: pointer; box-shadow: var(--golge); transition: transform .15s, box-shadow .15s, border-color .15s; }
+.en-fis.dolu:hover { transform: translateY(-1px); border-color: var(--cizgi2); }
+.en-fis.dolu:focus-visible { outline: 2px solid var(--ana); outline-offset: 2px; }
+.en-fis-ust { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.en-pdf { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 600; color: var(--soluk); white-space: nowrap; }
+.en-fis-tutar { font: 800 22px var(--baslik); color: var(--murekkep); font-variant-numeric: tabular-nums; line-height: 1.15; }
+.en-fis-alt { font-size: 12.5px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.en-fis-govde { display: grid; grid-template-columns: minmax(104px, auto) minmax(0, 1fr); align-items: center; gap: 6px 18px; margin-top: 4px; }
+.en-metrikler { display: grid; grid-template-columns: repeat(auto-fit, minmax(82px, 1fr)); gap: 6px 14px; padding-left: 16px; border-left: 1px solid var(--cizgi); }
+.en-metrik { display: grid; gap: 1px; min-width: 0; }
+.en-metrik small { font-size: 11px; font-weight: 600; color: var(--soluk); white-space: nowrap; }
+.en-metrik b { font-size: 13.5px; font-weight: 700; color: var(--murekkep); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.en-fis-not { font-size: 12px; color: var(--soluk); font-style: italic; overflow-wrap: anywhere; }
+.en-cubuk { display: block; height: 5px; margin-top: 6px; border-radius: 3px; background: var(--yuzey3); overflow: hidden; }
+.en-cubuk i { display: block; height: 100%; border-radius: 3px; }
+.en-fis.elektrik .en-cubuk i { background: var(--gr-1); }
+.en-fis.dogalgaz .en-cubuk i { background: var(--gr-2); }
+.en-fis.bekliyor { border-style: dashed; background: var(--yuzey2); box-shadow: none; }
+.en-fis.bekliyor::before { opacity: .35; }
+.en-fis-eylem { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.en-elle { border: 0; background: none; padding: 4px 2px; font: inherit; font-size: 12.5px; font-weight: 600; color: var(--ana); cursor: pointer; }
+.en-elle:hover { text-decoration: underline; }
+.en-fis.bos { border: 0; background: none; padding: 0; }
+.en-fis.bos::before { display: none; }
+
+/* Onay penceresi ve kayıt penceresindeki fatura şeridi */
+.en-onay { display: grid; gap: 14px; }
+.en-onay p { margin: 0; }
+.en-onay-bas { display: flex; align-items: center; gap: 12px; }
+.en-onay-bas .ik { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px; background: color-mix(in srgb, var(--gr-2) 12%, var(--yuzey)); }
+.en-onay-bas b { display: block; font: 700 15px var(--baslik); color: var(--murekkep); }
+.en-onay-bas small { display: block; font-size: 12.5px; color: var(--soluk); overflow-wrap: anywhere; }
+.en-fatura-bilgi { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; background: var(--yuzey2); border: 1px solid var(--cizgi); font-size: 13px; color: var(--ikincil); font-variant-numeric: tabular-nums; }
+.en-fatura-bilgi b { color: var(--murekkep); }
+
+/* Rapor: yılın hikâyesi */
+.en-yil-cipler { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+.en-yil-cip { border: 1px solid var(--cizgi2); background: var(--yuzey); color: var(--ikincil); border-radius: 99px; padding: 6px 16px; font: 700 14px var(--baslik); cursor: pointer; font-variant-numeric: tabular-nums; }
+.en-yil-cip:hover { border-color: var(--ana); color: var(--ana-koyu); }
+.en-yil-cip.secili { background: var(--ana); border-color: var(--ana); color: #fff; }
+:root[data-tema="koyu"] .en-yil-cip.secili { color: #0d1310; }
+@media (prefers-color-scheme: dark) { :root:not([data-tema="acik"]) .en-yil-cip.secili { color: #0d1310; } }
+.en-hikaye { display: grid; gap: 4px; padding: 20px 24px; margin-bottom: 16px; border-radius: 20px; background: var(--ana-acik); border: 1px solid var(--ana-cizgi); }
+.en-hikaye small { font-size: 12.5px; font-weight: 700; letter-spacing: .02em; color: var(--ana-koyu); }
+.en-hikaye b { font: 800 clamp(18px, 2.2vw, 24px)/1.3 var(--baslik); color: var(--murekkep); }
+.en-hikaye span { font-size: 13.5px; color: var(--ikincil); font-variant-numeric: tabular-nums; }
+.en-rapor-izgara { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.en-not { margin: 8px 0 0; }
+.en-gecen-kare { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: var(--yuzey3); border: 1.5px solid var(--cizgi2); margin-right: 5px; vertical-align: -1px; }
+.en-aylik { display: block; width: 100%; }
+.en-aylik-taban { stroke: var(--cizgi2); }
+.en-aylik .alan { fill: transparent; }
+.en-aylik-sutun:hover .alan { fill: var(--yuzey3); }
+.en-aylik rect.el { fill: var(--gr-1); }
+.en-aylik rect.gz { fill: var(--gr-2); }
+.en-aylik rect.gecen { fill: var(--yuzey3); stroke: var(--cizgi2); stroke-width: 1; }
+.en-aylik-deger { font-size: 8.5px; font-weight: 700; fill: var(--ikincil); text-anchor: middle; font-variant-numeric: tabular-nums; }
+.en-aylik-deger.bos { fill: var(--soluk); font-weight: 400; }
+.en-aylik-sutun.tepe .en-aylik-deger { fill: var(--murekkep); font-size: 9.5px; }
+.en-aylik-ay { font-size: 9px; fill: var(--soluk); text-anchor: middle; }
+.en-yaris { display: block; width: 100%; }
+.en-yaris-izgara { stroke: var(--cizgi); stroke-dasharray: 2 3; }
+.en-yaris-olcek { font-size: 9px; fill: var(--soluk); text-anchor: end; font-variant-numeric: tabular-nums; }
+.en-yaris-ay { font-size: 9px; fill: var(--soluk); text-anchor: middle; }
+.en-yaris polyline { fill: none; stroke: var(--cizgi2); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.en-yaris circle { fill: var(--cizgi2); }
+.en-yaris-ad { font-size: 9.5px; font-weight: 700; fill: var(--soluk); }
+.en-yaris g.secili polyline { stroke: var(--ana); stroke-width: 3.5; }
+.en-yaris g.secili circle { fill: var(--ana); }
+.en-yaris g.secili .en-yaris-ad { fill: var(--ana-koyu); font-size: 10.5px; }
+.en-one-cikan { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
+.en-one-cikan > div { display: grid; gap: 3px; padding: 16px 18px; border-radius: 16px; background: var(--yuzey); border: 1px solid var(--cizgi); box-shadow: var(--golge); }
+.en-one-cikan small { font-size: 12.5px; font-weight: 600; color: var(--soluk); }
+.en-one-cikan b { font: 800 20px var(--baslik); color: var(--murekkep); font-variant-numeric: tabular-nums; }
+.en-one-cikan span { font-size: 12.5px; color: var(--ikincil); }
+.en-one-cikan span.iyi { color: var(--iyi); }
+.en-one-cikan span.kritik { color: var(--kritik); }
+
+@media (max-width: 900px) {
+  .en-rapor-izgara, .en-one-cikan { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 640px) {
   .en-tipler { grid-template-columns: 1fr; }
+  .en-ay { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .en-ay-ad { padding-top: 4px; display: flex; align-items: baseline; gap: 8px; }
+  .en-fisler { grid-template-columns: minmax(0, 1fr); }
+  .en-fis-govde { grid-template-columns: minmax(0, 1fr); }
+  .en-metrikler { padding-left: 0; border-left: 0; padding-top: 8px; border-top: 1px solid var(--cizgi); grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
+  .en-birak.buyuk { flex-wrap: wrap; }
+  .en-birak.buyuk .d { display: none; }
+  .en-hikaye { padding: 16px 18px; }
 }
 
 /* Modül fotoğrafı · tasarim/varliklar/arka-plan-enerji.webp */

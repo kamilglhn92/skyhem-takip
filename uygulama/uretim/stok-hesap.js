@@ -2,7 +2,7 @@
 (function (root) {
   'use strict';
   const NT = (root.NT = root.NT || {});
-  const konumlar = ['Üretim sahası', 'Depo-1', 'Depo-2'];
+  const konumlar = ['Üretim sahası', 'Depo-1', 'Depo-2', 'Kor Kimya']; // Kor Kimya: Kor Kimya sahasında bekleyen CTO isotankları (sekreter, 2026-11-24)
   const limit = 8000000;
   const cinsler = { cto: 'CTO', gliserin: 'Gliserin', urun: 'Son ürün' };
   const urunler = ['Ecosky 3103', 'Ecosky 2108', 'Ecophalt', 'Ecotall'];
@@ -65,6 +65,8 @@
       if (h.tip === 'giris') { giris(h, h.kaynak, h.yer, h.tur); continue; }
       const k = kaynaklar.get(h.kaynak);
       if (h.tip === 'aktar') {
+        // Kaynağı bulunamayan (silinmiş ya da sırası bozuk) hareket bütün stok ekranını düşürmesin.
+        if (!k) continue;
         k.gram -= h.gram;
         giris({ ...h, cins: k.cins, urun: k.urun, parti: k.partiler.keys().next().value }, h.hedef, h.yer, 'isotank');
       } else if (h.tip === 'tuketim' || h.tip === 'dolum' || h.tip === 'acilis_ibc') {
@@ -78,8 +80,21 @@
             partiler: k ? [...k.partiler.keys()] : h.partiler,
             tarih: h.tarih, durum: h.siparis ? 'ayrildi' : 'serbest', siparis: h.siparis || '' });
         }
+      } else if (h.tip === 'ibc_dolum') {
+        // IBC'den varile: varillerin toplamı kaynak IBC'den düşer; IBC tamamen boşalırsa dolu stoktan çıkar, boş IBC seçilen konuma döner.
+        const kb = ibcler.get(kod(h.kaynakIbc));
+        if (kb) {
+          kb.gram -= h.gram;
+          if (kb.gram <= 0) { ibcler.delete(kb.no); if (h.bosIbcKonum) bosAdetEkle('IBC', h.bosIbcKonum, 1); }
+        }
+        if (h.bosKonum != null) bosAdetEkle('Varil', h.bosKonum, -h.ibcler.length);
+        for (const i of h.ibcler) {
+          ibcler.set(i.no, { ...i, konum: h.konum || '', ambalaj: 'Varil', urun: kb?.urun || h.urun || '', kaynak: kb?.no || kod(h.kaynakIbc), kaynakTur: 'ibc',
+            partiler: kb ? [...kb.partiler] : (h.stokPartileri || []), tarih: h.tarih, durum: 'serbest', siparis: '' });
+        }
       } else for (const no of h.numaralar) {
         const i = ibcler.get(no);
+        if (!i) continue;
         i.durum = h.tip === 'sevk' ? 'sevk' : h.tip === 'ayir' ? 'ayrildi' : 'serbest';
         if (h.tip === 'ayir') i.siparis = h.siparis;
         if (h.tip === 'birak') i.siparis = '';
@@ -129,7 +144,14 @@
       return 'Seçilen konumda yeterli boş ambalaj yok.';
     }
     if (h.tip === 'acilis_ibc' && (!h.urun || !h.partiler.length || h.partiler.length > 25)) return 'Ürün ve batch listesini girin.';
-    if (h.tip === 'dolum' || h.tip === 'acilis_ibc') {
+    if (h.tip === 'ibc_dolum') {
+      const kb = s.ibcler.get(kod(h.kaynakIbc));
+      if (!kb || kb.durum !== 'serbest' || kb.ambalaj !== 'IBC' || !pozitif(h.gram) || h.gram > kb.gram) return 'Kaynak IBC’yi ve net kg değerini kontrol edin.';
+      if (h.ambalaj !== 'Varil' || h.siparis) return 'IBC’den yalnız varile dolum yapılır.';
+      if (h.gram === kb.gram && !konumlar.includes(h.bosIbcKonum)) return 'Boşalan IBC’nin konumunu seçin.';
+      if ((s.bos.get('Varil:' + h.bosKonum)?.adet || 0) < h.ibcler.length) return 'Seçilen konumda yeterli boş ambalaj yok.';
+    }
+    if (h.tip === 'dolum' || h.tip === 'acilis_ibc' || h.tip === 'ibc_dolum') {
       if (h.ambalaj && !['IBC', 'Varil'].includes(h.ambalaj)) return 'Ambalaj türünü seçin.';
       if ((h.tip === 'dolum' && k.cins !== 'urun') || !pozitif(h.gram) || toplam(h.ibcler) !== h.gram
         || !h.ibcler.length || h.ibcler.length > 100 || h.ibcler.some((i) => !i.no || i.no.length > 40 || !pozitif(i.gram))) {
@@ -150,5 +172,16 @@
     }
     return '';
   }
-  NT.uretimStoku = { konumlar, cinsler, urunler, kod, tankId, uretimId, gram, seri, toplam, hesapla, dogrula };
+  /* Sıradaki ambalaj numarası önerisi: en son girilen o türden ambalajın öneki, o önekteki en büyük numara + 1 (hane sayısı korunur). */
+  function sonrakiNo(s, ambalaj) {
+    const nolar = [...s.ibcler.values()].filter((i) => (i.ambalaj || 'IBC') === ambalaj).map((i) => /^(.*?)(\d+)$/.exec(kod(i.no))).filter(Boolean);
+    if (!nolar.length) return '';
+    const onek = nolar[nolar.length - 1][1];
+    const ayni = nolar.filter((m) => m[1] === onek);
+    const en = ayni.reduce((m, x) => (BigInt(x[2]) > BigInt(m[2]) ? x : m));
+    return onek + String(BigInt(en[2]) + 1n).padStart(en[2].length, '0');
+  }
+  /* Dolu stokta (sevk edilmemiş) olan numaralar; aynı numarayla yeniden dolum yapılamaz. */
+  const kullanimda = (s, nolar) => nolar.filter((no) => { const i = s.ibcler.get(kod(no)); return i && i.durum !== 'sevk'; });
+  NT.uretimStoku = { konumlar, cinsler, urunler, kod, tankId, uretimId, gram, seri, toplam, hesapla, dogrula, sonrakiNo, kullanimda };
 })(typeof window !== 'undefined' ? window : globalThis);

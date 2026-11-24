@@ -9,9 +9,21 @@
     JSON.stringify(gruplar(k)) === JSON.stringify([...partiler].map(kod).sort()));
   const destekler = (s) => s.kalemler?.length === 1 && ['IBC','Varil'].includes(s.kalemler[0].ambalaj) &&
     Number.isInteger(+s.kalemler[0].adet) && +s.kalemler[0].adet >= 1 && +s.kalemler[0].adet <= 100;
-  const emirler = (d) => d.kayitlar('dolumEmri').filter((e) => e.tip === 'plan' &&
+  const satisEmirleri = (d) => d.kayitlar('dolumEmri').filter((e) => e.tip === 'plan' &&
     !d.kayitlar('dolumEmri').some((x) => x.tip === 'iptal' && x.satis === e.satis) &&
     !d.kayitlar('stok').some((x) => x.emir === e.satis && x.tip === 'dolum') && e.eksik > 0);
+  /* Üretim Stoku'ndan elle verilen emirler (satıştan bağımsız): iptal edilmemiş ve dolumu yapılmamış olanlar. */
+  const elleEmirler = (d) => {
+    const kayitlar = d.kayitlar('dolumEmri'), stok = d.kayitlar('stok');
+    return kayitlar.filter((e) => e.tip === 'emir' && !kayitlar.some((x) => x.tip === 'emirIptal' && x.emir === e.id) && !stok.some((x) => x.elleEmir === e.id))
+      .map((e) => ({ ...e, elle: true, eksik: e.adet }));
+  };
+  const emirler = (d) => [...satisEmirleri(d), ...elleEmirler(d)];
+  function elleKontrol(d, h) {
+    const e = elleEmirler(d).find((x) => x.id === h.elleEmir);
+    const kaynak = h.tip === 'ibc_dolum' ? 'IBC:' + kod(h.kaynakIbc) : h.kaynak;
+    if (!e || e.kaynak !== kaynak || (h.ambalaj || 'IBC') !== e.ambalaj || h.ibcler.length !== e.adet || h.siparis) throw Error('Dolum emrindeki kaynak, ambalaj ve adedi kontrol edin.');
+  }
   function planla(d,s,p) {
     if (!destekler(s) || s.iptal || !['Sipariş','Hazırlanıyor'].includes(s.durum)) throw Error('Sipariş hazırlamaya uygun değil.');
     const k = s.kalemler[0], stok = S.hesapla(d);
@@ -91,5 +103,5 @@
       }));
     } finally { stok.kapat(); }
   }
-  NT.stokAkisi = { bag, destekler, eslesir, emirler, planla, dolumKontrol, depoAc, satisYaz };
+  NT.stokAkisi = { bag, destekler, eslesir, emirler, elleEmirler, elleKontrol, planla, dolumKontrol, depoAc, satisYaz };
 })();

@@ -1237,7 +1237,7 @@
         <header class="nm-p-bant"><span class="nm-p-zemin" aria-hidden="true" />
           <div class="nm-p-ic">
             <div class="nm-p-ust">
-              <a class="nm-p-marka" href="#/genel" aria-label=${cevir('Genel Bakış')}><span class="nm-p-marka-logo"><img src="uygulama/ortak/logo.svg" alt="SKYHEM" /></span><b>${cevir("Numune Takip")}</b></a>
+              <a class="nm-p-marka" href=${NT.ui.panelSecimiAdresi()} aria-label=${cevir('Paneller', 'Panels')} title=${cevir('Paneller', 'Panels')}><span class="nm-p-marka-logo"><img src="uygulama/ortak/logo.svg" alt="SKYHEM" /></span><b>${cevir("Numune Takip")}</b></a>
               <nav class="nm-p-menu" aria-label=${cevir("Sayfalar")}>${SEKMELER.map((s, i) => html`<a key=${s.id} style=${{ '--i': i }} href=${'#/' + s.id} class=${aktif.id === s.id ? 'aktif' : ''} aria-current=${aktif.id === s.id ? 'page' : undefined}>
                 <span class="ik"><${Ikon} ad=${s.ikon} boyut=${15} /></span><span>${cevir(s.ad, s.en)}</span>${s.id === 'isemirleri' && acikEmirler > 0 && html`<i>${acikEmirler}</i>`}</a>`)}</nav>
               <span class="nm-p-araclar"><${DilSecimi} /><${TemaDugmesi} /></span>
@@ -1259,7 +1259,7 @@
     }
     return html`<div class="tz-iskelet tz-m-numune">
       <aside class="tz-yan">
-        <a class="tz-marka" href="#/genel"><img src="uygulama/ortak/logo.svg" alt="SKYHEM" /><span>${cevir("Numune Takip")}</span></a>
+        <a class="tz-marka" href=${NT.ui.panelSecimiAdresi()} title=${cevir('Paneller', 'Panels')}><img src="uygulama/ortak/logo.svg" alt="SKYHEM" /><span>${cevir("Numune Takip")}</span></a>
         ${personelSunumu ? html`<a class="tz-anaekran" href=${personelAdresi}>← ${cevir('Personel paneli', 'Staff panel')}</a>` : html`<${NT.ui.AnaEkranLinki} />`}
         <nav class="tz-menu" aria-label=${cevir("Sayfalar")}>${SEKMELER.map((s) => html`<a href=${'#/' + s.id} class=${sekme === s.id ? 'aktif' : ''}>
           <${Ikon} ad=${s.ikon} />${cevir(s.ad, s.en)}${s.id === 'gonderiler' && yolda > 0 ? html`<span class="n" title=${cevir("Yoldaki gönderi")}>${yolda}</span>` : ''}

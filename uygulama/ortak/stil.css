@@ -286,59 +286,94 @@ textarea.girdi { resize: vertical; min-height: 64px; }
 /* Öneri Postası */
 .op-posta {
   position: fixed; right: max(14px, env(safe-area-inset-right)); bottom: max(20px, calc(env(safe-area-inset-bottom) + 12px));
-  z-index: 35; width: 48px; height: 48px; display: grid; place-items: center;
+  z-index: 35; width: 56px; height: 56px; display: grid; place-items: center;
   padding: 0; border: 1px solid transparent; border-radius: 15px; background: transparent;
   cursor: grab; touch-action: none; user-select: none;
 }
 .op-posta:active { cursor: grabbing; }
 .op-posta:focus-visible { outline: 2px solid var(--ana); outline-offset: 2px; }
 html:has(.perde, .tz-sihirbaz) .op-posta { visibility: hidden; }
-.op-maskot { position: relative; width: 44px; height: 44px; pointer-events: none; perspective: 140px; }
+.op-maskot { position: relative; width: 52px; height: 52px; pointer-events: none; perspective: 140px; }
+.op-govde { position: absolute; inset: 0; perspective: 140px; transform-style: preserve-3d; transform-origin: 50% 85%; }
+.op-halka { inset: 4px; border-radius: 50%; border: 2px solid var(--ana); opacity: 0; }
+.op-balon {
+  position: absolute; right: calc(100% + 2px); bottom: 70%; padding: 6px 10px; border-radius: 12px 12px 2px 12px;
+  background: #ffd84d; color: #1d3a2f; border: 1px solid #c99a00; font-size: 12.5px; font-weight: 650; line-height: 1.2; white-space: nowrap; box-shadow: 0 6px 18px #0003;
+  transform-origin: 100% 100%; animation: op-oyun-balon 3.4s ease both;
+}
+.balon-sag .op-balon { right: auto; left: calc(100% + 2px); border-radius: 12px 12px 12px 2px; transform-origin: 0 100%; }
 .op-maskot i { position: absolute; display: block; }
 .op-golge { left: 3px; right: 2px; bottom: 0; height: 9px; background: radial-gradient(ellipse, #18382c50, transparent 70%); }
-.op-sandik {
-  --en: 27px; --boy: 23px; --derinlik: 22px;
-  position: absolute; left: calc((100% - var(--en)) / 2); top: 15px;
-  width: var(--en); height: var(--boy);
-  transform: rotateX(-28deg) rotateY(-32deg); transform-style: preserve-3d;
+/* Maskot "Damla" (2.1): SKYHEM yaprağından filizli yeşil damla; elinde mektup, gözleri imleci izler (bilesenler.js › OneriPostasi).
+   3B: gövde döner cisim (36 ışıklı yarım dilim, 10° aralık); yüz gövdenin ön yüzeyinde (translateZ 12px), kollar yanlarda, mektup sağ elde.
+   .op-egim imlece doğru döner; "dön" hareketinde yüz arkaya geçer. */
+.op-egim {
+  position: absolute; inset: 0; transform-style: preserve-3d; transform-origin: 50% 60%;
+  transform: rotateY(calc(var(--gx, 0) * 24deg)) rotateX(calc(var(--gy, 0) * -16deg)); transition: transform .25s ease-out;
 }
-.op-sandik > i { border: 1px solid #285c4b; backface-visibility: hidden; }
-.op-on {
-  inset: 0; transform: translateZ(calc(var(--derinlik) / 2));
-  background: linear-gradient(#e6efe0 3px, #3c735e 3px 4px, #a0cdb6 4px, #68aa8e);
-  box-shadow: inset 1px 0 #d5eee580;
+.op-tanim { position: absolute; width: 0; height: 0; }
+.op-dilim {
+  position: absolute; left: 26px; top: 7px; width: 15px; height: 38px; overflow: visible;
+  transform-origin: 0 50%; transform: rotateY(var(--a)); backface-visibility: visible;
 }
-.op-on::before, .op-on::after {
-  content: ""; position: absolute; bottom: 3px; width: 12px; height: 7px;
-  border: 1px solid #4f876f; border-radius: 1px;
+.op-parla {
+  left: 17px; top: 21px; width: 6px; height: 10px; border-radius: 50%; transform: translateZ(11.5px) rotate(18deg);
+  background: radial-gradient(ellipse, #ffffffe6, #ffffff00 70%);
 }
-.op-on::before { left: 3px; background: #c8e6d5; transform: rotate(-12deg); }
-.op-on::after { left: 10px; bottom: 4px; background: #f3edcf; transform: rotate(12deg); }
-.op-sag {
-  inset-block: 0; width: var(--derinlik); left: calc((var(--en) - var(--derinlik)) / 2);
-  transform: translateX(calc(var(--en) / 2)) rotateY(90deg);
-  background: linear-gradient(#b5ccb9 3px, #3c735e 3px 4px, #629f87 4px, #3a7f66);
+.op-parla::after { content: ""; position: absolute; left: 2.5px; top: -5px; width: 2.4px; height: 2.4px; border-radius: 50%; background: #fff; }
+.op-filiz {
+  left: 25px; top: 3px; width: 11px; height: 7px; border-radius: 0 100% 0 100%;
+  background: linear-gradient(135deg, #e2fbb0, #8fd14f 45%, #4f9a24); box-shadow: inset -1px -1px 1px #2f6b1488;
+  border: 1px solid #3c7a22; transform-origin: 0 100%; transform: rotate(-20deg); translate: 0 0 -1px;
 }
-.op-kapak {
-  top: calc((var(--boy) - var(--derinlik)) / 2); left: 0; width: var(--en); height: var(--derinlik);
-  transform: translateY(calc(var(--boy) / -2)) rotateX(90deg);
-  background: linear-gradient(135deg, #edf5e5, #c7dfcd);
-  box-shadow: inset 0 0 0 1px #f7fcf2;
+/* Yandan da görünsün: ikinci yaprak ilkine dik. */
+.op-filiz.capraz { rotate: y 90deg; filter: brightness(.85); }
+.op-filiz::after { content: ""; position: absolute; left: 1px; top: 50%; width: 9px; height: .8px; background: #3c7a2299; transform: rotate(-32deg); }
+.op-yuz { position: absolute; left: 15px; top: 25px; width: 22px; height: 15px; translate: 0 0 12px; transform-style: preserve-3d; }
+/* Kollar ve bacaklar: silindir gölgesi; dönme noktası omuz / kalça (üst orta). Duruş: sol kol aşağı-sola, sağ kol mektubu tutar. */
+.op-kol, .op-ayak {
+  width: 4px; border-radius: 3px; border: 1px solid #154a32; transform-origin: 50% 1px;
+  background: linear-gradient(90deg, #1b5e40, #7dd6a4 40%, #3a9a6b 70%, #1b5e40);
 }
-.op-kapak::after {
-  content: ""; position: absolute; top: 50%; left: 50%; width: 19px; height: 4px;
-  transform: translate(-50%, -50%); border-radius: 1.5px; background: #22463a;
-  box-shadow: 0 1px #f8fff8;
+.op-kol { height: 10px; top: 29px; }
+.op-kol::after {
+  content: ""; position: absolute; left: -1.75px; bottom: -3px; width: 5.5px; height: 5.5px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #d0f7e0, #5cbf8a 50%, #1d6b47); border: 1px solid #154a32;
 }
+.op-kol.sol { left: 11px; transform: rotate(35deg); translate: 0 0 2px; }
+.op-kol.sag { left: 37.5px; transform: rotate(-60deg); translate: 0 0 4px; }
+.op-ayak { height: 7px; top: 42px; translate: 0 0 3px; }
+.op-ayak::after {
+  content: ""; position: absolute; bottom: -3px; width: 7.5px; height: 4px; border-radius: 4px 4px 2px 2px;
+  background: radial-gradient(ellipse at 40% 25%, #4f9c77, #164a32 70%); box-shadow: 0 1px 1px #0005;
+}
+.op-ayak.sol { left: 19.5px; } .op-ayak.sol::after { left: -4px; }
+.op-ayak.sag { left: 28.5px; } .op-ayak.sag::after { left: -1px; }
+.op-yuz i { position: absolute; display: block; }
+.op-goz {
+  top: 0; width: 6.5px; height: 7.5px; border-radius: 50%; border: 1px solid #123f2b; overflow: hidden; transform-origin: 50% 60%;
+  background: radial-gradient(circle at 40% 30%, #fff, #e9f2ec 60%, #b9cdc1); box-shadow: 0 1px 1px #0b2a1c55;
+}
+.op-goz.sol { left: 2.5px; } .op-goz.sag { right: 2.5px; }
+.op-bebek {
+  left: 1.25px; top: 1.75px; width: 3.25px; height: 3.75px; border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #3d7059, #0a1c13 65%);
+  transform: translate(calc(var(--gx, 0) * 1.3px), calc(var(--gy, 0) * 1.3px)); transition: transform .12s ease-out;
+}
+.op-bebek::after { content: ""; position: absolute; left: .6px; top: .5px; width: 1.2px; height: 1.2px; border-radius: 50%; background: #fff; }
+.op-yanak { top: 7.5px; width: 4.5px; height: 2.8px; border-radius: 50%; background: radial-gradient(ellipse, #ff8fa3cc, #ff8fa300 75%); }
+.op-yanak.sol { left: -.5px; } .op-yanak.sag { right: -.5px; }
+.op-agiz { left: 8px; top: 8.5px; width: 6px; height: 3px; border: 1.5px solid #0f2a1d; border-top: 0; border-radius: 0 0 6px 6px; transition: all .15s; }
+.op-posta:is(:hover, :focus-visible) .op-agiz, .op-posta[class*="oyun-"] .op-agiz { height: 4px; background: radial-gradient(ellipse at 50% 100%, #e06a7c, #6b2331 70%); border-color: #0f2a1d; }
+.op-posta.op-posta:is(:hover, :focus-visible) .op-goz { animation: none; transform: scaleY(.45); }
 .op-zarf {
-  top: -12px; left: calc((var(--en) - 16px) / 2); width: 16px; height: 12px;
-  opacity: 0; overflow: hidden; border-radius: 1.5px;
-  background: #ffe7ae;
+  left: 41px; top: 31px; width: 13px; height: 9px; border-radius: 1.5px; overflow: hidden; translate: 0 0 7px;
+  background: linear-gradient(170deg, #fff6dc, #f6d58e 70%, #e3b55e); border: 1px solid #8a5a26;
+  box-shadow: 1px 2px 2px #0004, inset 0 -1px 0 #c9934a; transform: rotate(-8deg); transform-origin: 0 100%;
 }
-.op-sandik > .op-zarf { border-color: #895b2a; }
 .op-zarf::after {
-  content: ""; position: absolute; width: 10px; height: 10px; left: 2px; top: -6px;
-  border-right: 1px solid #895b2a; border-bottom: 1px solid #895b2a; transform: rotate(45deg);
+  content: ""; position: absolute; width: 8px; height: 8px; left: 1.5px; top: -5px;
+  border-right: 1px solid #8a5a26; border-bottom: 1px solid #8a5a26; background: linear-gradient(135deg, transparent 50%, #fffaf0 50%); transform: rotate(45deg);
 }
 .op-pencere { display: grid; gap: 12px; }
 .op-pencere form { display: grid; gap: 8px; }
@@ -351,24 +386,137 @@ html:has(.perde, .tz-sihirbaz) .op-posta { visibility: hidden; }
 .op-gelen li { border: 1px solid var(--cizgi); border-radius: 10px; padding: 10px 12px; overflow-wrap: anywhere; }
 .op-gelen small { color: var(--ikincil); }
 .op-gelen p { margin: 4px 0 0; white-space: pre-wrap; }
+.op-gelen small .rozet { margin-left: 6px; vertical-align: middle; }
+.op-gelen .op-not { font-size: 13px; color: var(--ikincil); }
+.op-karar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+.op-karar select { flex: 0 1 170px; }
+.op-karar input { flex: 1 1 160px; min-width: 0; }
+.op-karar .op-hata { flex-basis: 100%; }
+.op-duyuru-notu { display: block; margin-top: 6px; }
+/* Gezinme (masaüstü): ekranın sağ alt bölümünde geniş bir tur; sürüklenip yeri sabitlenen maskot gezinmez. */
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .op-posta:not(.sabit, .hareket-kapali) { animation: op-gezin 28s ease-in-out infinite; }
-  .op-posta:hover, .op-posta:focus-visible, .op-posta:active { animation-play-state: paused; }
+  .op-posta:not(.sabit, .hareket-kapali) { --op-x: min(46vw, 560px); --op-y: min(30vh, 260px); animation: op-gezin 42s ease-in-out infinite; }
+  .op-posta:not(.sabit, .hareket-kapali) .op-maskot { animation: op-adim 0.45s ease-in-out infinite; }
+  .op-posta:not(.sabit, .hareket-kapali) .op-ayak.sol { animation: op-bacak 0.45s ease-in-out infinite alternate; }
+  .op-posta:not(.sabit, .hareket-kapali) .op-ayak.sag { animation: op-bacak 0.45s ease-in-out infinite alternate-reverse; }
+  .op-posta:not(.sabit, .hareket-kapali) .op-kol.sol { animation: op-kol-yuru 0.45s ease-in-out infinite alternate; }
+  .op-posta:hover, .op-posta:focus-visible, .op-posta:active, .op-posta:hover .op-maskot, .op-posta:hover .op-ayak { animation-play-state: paused; }
 }
 @media (prefers-reduced-motion: no-preference) {
+  .op-posta:not(.hareket-kapali) .op-goz { animation: op-kirp 4.6s infinite; }
+  .op-posta:not(.hareket-kapali) .op-filiz { animation: op-filiz 2.4s ease-in-out infinite; }
   .op-posta:not(.hareket-kapali):is(:hover, :focus-visible) .op-zarf { animation: op-mektup 1s ease-in-out both; }
+  .op-posta.op-posta:not(.hareket-kapali):is(:hover, :focus-visible) .op-kol.sol { animation: op-el-salla 0.35s ease-in-out infinite alternate; }
+  .op-posta.op-posta:not(.hareket-kapali):is(:hover, :focus-visible) .op-kol.sag { animation: op-kol-mektup 1s ease-in-out both; }
+  .op-posta.op-posta.oyun-selam .op-kol.sol { animation: op-el-salla 0.35s ease-in-out 8 alternate; }
+  .op-posta.op-posta:is(.oyun-zipla, .oyun-takla) .op-kol.sol { animation: op-oyun-kol-sol 1.1s ease both; }
+  .op-posta.op-posta:is(.oyun-zipla, .oyun-takla) .op-kol.sag { animation: op-oyun-kol-sag 1.1s ease both; }
+  .op-posta.op-posta:is(.oyun-zipla, .oyun-takla) .op-ayak.sol { animation: op-oyun-ayak-sol 1.1s ease both; }
+  .op-posta.op-posta:is(.oyun-zipla, .oyun-takla) .op-ayak.sag { animation: op-oyun-ayak-sag 1.1s ease both; }
+  .op-posta.op-posta.oyun-mektup .op-kol.sag { animation: op-oyun-kol-mektup 2.2s ease-in-out both; }
+  .op-posta.op-posta.oyun-salla .op-kol.sol { animation: op-el-salla 0.3s ease-in-out 3 alternate; }
+  .op-posta.oyun-dans .op-govde { animation: op-oyun-dans 2.4s ease-in-out both; }
+  .op-posta.op-posta.oyun-dans .op-kol.sol { animation: op-oyun-dans-kol-sol 0.6s ease-in-out 4 alternate; }
+  .op-posta.op-posta.oyun-dans .op-kol.sag { animation: op-oyun-dans-kol-sag 0.6s ease-in-out 4 alternate; }
+  .op-posta.op-posta.oyun-dans .op-ayak.sol { animation: op-bacak 0.3s ease-in-out 8 alternate; }
+  .op-posta.op-posta.oyun-dans .op-ayak.sag { animation: op-bacak 0.3s ease-in-out 8 alternate-reverse; }
+  .op-posta.oyun-selam .op-govde { animation: op-oyun-zipla 1.1s ease 2; }
+  .op-posta.oyun-zipla .op-govde { animation: op-oyun-zipla 1.1s ease both; }
+  .op-posta.oyun-zipla .op-golge, .op-posta.oyun-selam .op-golge { animation: op-oyun-golge 1.1s ease both; }
+  .op-posta.oyun-salla .op-govde { animation: op-oyun-salla 0.9s ease-in-out both; }
+  .op-posta.oyun-don .op-govde { animation: op-oyun-don 1.3s cubic-bezier(.4, 0, .2, 1) both; }
+  .op-posta.oyun-takla .op-govde { animation: op-oyun-takla 1.2s cubic-bezier(.3, 0, .2, 1) both; }
+  .op-posta.oyun-mektup .op-zarf { animation: op-oyun-mektup 2.2s ease-in-out both; }
+  .op-posta.oyun-mektup .op-govde { animation: op-oyun-salla 0.9s ease-in-out 1.2s both; }
+  .op-posta.oyun-nabiz .op-halka { animation: op-oyun-nabiz 1.4s ease-out both; }
+  .op-posta.oyun-nabiz .op-halka.ikinci { animation-delay: 0.3s; }
+  .op-posta.oyun-nabiz .op-govde { animation: op-oyun-nabiz-govde 1.4s ease both; }
 }
+@media (prefers-reduced-motion: reduce) { .op-balon { display: none; } }
+@media (hover: none) and (prefers-reduced-motion: no-preference) {
+  .op-posta:not(.hareket-kapali) .op-egim { animation: op-salin 5s ease-in-out infinite; }
+}
+@keyframes op-salin { 0%, 100% { transform: rotateY(-18deg) rotateX(4deg); } 50% { transform: rotateY(18deg) rotateX(-4deg); } }
 @keyframes op-gezin {
-  0%, 68%, 100% { transform: translate(0, 0); }
-  73% { transform: translate(-11px, -4px); }
-  78%, 90% { transform: translate(-26px, 0); }
-  95% { transform: translate(-12px, -4px); }
+  0%, 22%, 100% { transform: translate(0, 0); }
+  27% { transform: translate(calc(var(--op-x) * -0.25), -10px); }
+  31% { transform: translate(calc(var(--op-x) * -0.5), 0); }
+  35% { transform: translate(calc(var(--op-x) * -0.75), -10px); }
+  40%, 48% { transform: translate(calc(var(--op-x) * -1), 0); }
+  56% { transform: translate(calc(var(--op-x) * -0.85), calc(var(--op-y) * -1)); }
+  64%, 70% { transform: translate(calc(var(--op-x) * -0.45), calc(var(--op-y) * -1)); }
+  78% { transform: translate(calc(var(--op-x) * -0.2), calc(var(--op-y) * -0.55)); }
+  86% { transform: translate(calc(var(--op-x) * -0.05), -12px); }
+  92% { transform: translate(0, 0); }
+}
+@keyframes op-adim { 0%, 100% { translate: 0 0; } 50% { translate: 0 -2px; } }
+@keyframes op-oyun-zipla {
+  0%, 100% { transform: translateY(0) rotate(0) scale(1, 1); }
+  15% { transform: translateY(0) rotate(0) scale(1.16, 0.8); }
+  45% { transform: translateY(-20px) rotate(-6deg) scale(0.92, 1.1); }
+  62% { transform: translateY(-22px) rotate(6deg) scale(0.95, 1.06); }
+  82% { transform: translateY(0) rotate(0) scale(1.14, 0.84); }
+}
+@keyframes op-oyun-golge { 0%, 100% { transform: none; opacity: 1; } 45%, 62% { transform: scale(0.55); opacity: 0.5; } }
+@keyframes op-oyun-salla {
+  0%, 100% { transform: none; }
+  15% { transform: rotate(-16deg); } 30% { transform: rotate(14deg); } 45% { transform: rotate(-11deg); }
+  60% { transform: rotate(8deg); } 75% { transform: rotate(-4deg); }
+}
+@keyframes op-oyun-don {
+  0% { transform: translateY(0) rotateY(0); }
+  30% { transform: translateY(-10px) rotateY(110deg); }
+  100% { transform: translateY(0) rotateY(360deg); }
+}
+@keyframes op-oyun-takla {
+  0% { transform: translateY(0) rotate(0) scale(1, 1); }
+  20% { transform: translateY(0) rotate(0) scale(1.1, 0.85); }
+  60% { transform: translateY(-26px) rotate(-200deg) scale(1, 1); }
+  85% { transform: translateY(0) rotate(-360deg) scale(1.1, 0.88); }
+  100% { transform: translateY(0) rotate(-360deg) scale(1, 1); }
+}
+@keyframes op-oyun-mektup {
+  0%, 100% { transform: translate(0, 0) rotate(-8deg) scale(1); }
+  20% { transform: translate(-8px, -17px) rotate(-24deg) scale(1.2); }
+  40% { transform: translate(-8px, -19px) rotate(16deg) scale(1.2); }
+  55% { transform: translate(-8px, -18px) rotate(-16deg) scale(1.2); }
+  75% { transform: translate(-8px, -17px) rotate(8deg) scale(1.15); }
+}
+@keyframes op-oyun-nabiz { 0% { opacity: 0.9; transform: scale(0.8); } 100% { opacity: 0; transform: scale(2.4); } }
+@keyframes op-oyun-nabiz-govde { 0%, 100% { transform: none; } 20%, 60% { transform: scale(1.15); } 40%, 80% { transform: scale(0.97); } }
+@keyframes op-oyun-balon {
+  0% { opacity: 0; transform: scale(0.2); }
+  10% { opacity: 1; transform: scale(1.08); }
+  16%, 85% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: scale(0.6); }
 }
 @keyframes op-mektup {
-  0% { opacity: 0; transform: translate(-5px, -6px) rotate(-12deg); }
-  25%, 43% { opacity: 1; transform: translate(0, -3px); clip-path: inset(0); }
-  85%, 100% { opacity: 1; transform: translate(0, 12px); clip-path: inset(0 0 100%); }
+  0% { transform: translate(0, 0) rotate(-8deg); }
+  30% { transform: translate(-6px, -13px) rotate(-18deg); }
+  50% { transform: translate(-6px, -15px) rotate(12deg); }
+  70% { transform: translate(-6px, -14px) rotate(-10deg); }
+  100% { transform: translate(-6px, -13px) rotate(4deg); }
 }
+@keyframes op-bacak { from { transform: rotate(24deg); } to { transform: rotate(-24deg); } }
+@keyframes op-kol-yuru { from { transform: rotate(15deg); } to { transform: rotate(55deg); } }
+@keyframes op-el-salla { from { transform: rotate(150deg); } to { transform: rotate(105deg); } }
+@keyframes op-kol-mektup { 0% { transform: rotate(-60deg); } 30%, 100% { transform: rotate(-150deg); } }
+@keyframes op-oyun-kol-sol { 0%, 100% { transform: rotate(35deg); } 15% { transform: rotate(60deg); } 45%, 62% { transform: rotate(160deg); } 82% { transform: rotate(50deg); } }
+/* Sağ el mektubu bırakmaz: zıplarken yalnız biraz kalkar. */
+@keyframes op-oyun-kol-sag { 0%, 100% { transform: rotate(-60deg); } 45%, 62% { transform: rotate(-78deg); } }
+@keyframes op-oyun-ayak-sol { 0%, 100% { transform: rotate(0); } 45%, 62% { transform: rotate(35deg); } }
+@keyframes op-oyun-ayak-sag { 0%, 100% { transform: rotate(0); } 45%, 62% { transform: rotate(-35deg); } }
+@keyframes op-oyun-kol-mektup { 0%, 100% { transform: rotate(-60deg); } 20%, 75% { transform: rotate(-165deg); } }
+@keyframes op-oyun-dans {
+  0%, 100% { transform: translateX(0) rotate(0); }
+  12.5%, 62.5% { transform: translateX(-3px) rotate(-10deg); }
+  37.5%, 87.5% { transform: translateX(3px) rotate(10deg); }
+  25%, 50%, 75% { transform: translateX(0) translateY(-4px) rotate(0); }
+}
+@keyframes op-oyun-dans-kol-sol { from { transform: rotate(30deg); } to { transform: rotate(160deg); } }
+@keyframes op-oyun-dans-kol-sag { from { transform: rotate(-160deg); } to { transform: rotate(-30deg); } }
+@keyframes op-kirp { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
+@keyframes op-filiz { 0%, 100% { transform: rotate(-20deg); } 50% { transform: rotate(-4deg); } }
 @media print { .op-posta { display: none; } }
 
 .bildirimler { position: fixed; right: 20px; bottom: 20px; z-index: 80; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }

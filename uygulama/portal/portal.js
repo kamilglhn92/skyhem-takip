@@ -44,6 +44,7 @@
     { id: 'personel', ad: 'Personel talepleri', aciklama: 'İzin, malzeme, arıza talepleri ve ramak kala / öneri bildirimleri; onaylar ve izin durumu', ikon: 'kisi', hazir: true, sunum: demo,
       adres: personelTalepleri,
       ozet: (d) => (demo || !d ? [cevir('Sunum · örnek verilerle açılır', 'Demo · opens with sample data')]
+        : !NT.c.hesap()?.onay ? [cevir('Kendi talepleriniz ve bildirimleriniz', 'Your own requests and reports')]
         : [NT.personel.bekleyenler(d).length ? NT.dil.m('{0} talep karar bekliyor', NT.personel.bekleyenler(d).length) : cevir('Karar bekleyen talep yok', 'No requests awaiting a decision'),
           NT.personel.yeniBildirimler(d).length ? NT.dil.m('{0} yeni bildirim', NT.personel.yeniBildirimler(d).length) : ''].filter(Boolean)) },
   ];
@@ -195,10 +196,13 @@
       let kapat;
       personelDeposuAc().then((d) => {
         if (!aktif) { d.kapat(); return; }
-        const yenile = () => setSonuc({
-          liste: d.kayitlar('duyuru').sort((a, b) => b._olusturma - a._olusturma),
-          bekleyenTalepler: talepleriGoster ? NT.personel.bekleyenler(d) : [],
-        });
+        const yenile = () => {
+          const aktifler = d.kayitlar('duyuru').filter(duyuruYayinda).sort((a, b) => b._olusturma - a._olusturma);
+          setSonuc({
+            liste: aktifler,
+            bekleyenTalepler: talepleriGoster ? NT.personel.bekleyenler(d) : [],
+          });
+        };
         const birak = d.abone(yenile);
         kapat = () => { birak(); d.kapat(); };
         yenile();
@@ -209,9 +213,95 @@
     return { depo, ...sonuc };
   }
 
+  /* Süreli duyuru (2.1): yönetici yayın süresini seçer. Bitiş günü dahil yayında kalır; "3 gün" bugün + 2 gün demektir.
+     bitis boşsa duyuru süresizdir (eski duyurular da böyle okunur). Süresi dolan duyuru kayıttan silinmez, yalnız panoda gösterilmez. */
+  const SURE_SECENEKLERI = [
+    { id: '3gun', tr: '3 Gün', en: '3 Days', gun: 3 },
+    { id: '1hafta', tr: '1 Hafta', en: '1 Week', gun: 7 },
+    { id: '2hafta', tr: '2 Hafta', en: '2 Weeks', gun: 14 },
+    { id: '1ay', tr: '1 Ay', en: '1 Month', gun: 30 },
+    { id: 'suresiz', tr: 'Süresiz', en: 'No expiry' },
+    { id: 'ozel', tr: 'Özel tarih', en: 'Custom date' },
+  ];
+  /* Sunucu kuralı (olay_ekle): duyuruyu yönetim kadrosu, sistem mimarı ve onay yetkilisi yazar. */
+  const duyuruYazabilir = () => { const h = NT.c.hesap(); return demo ? !NT.c.personelGorunumu() : !!h && (h.rol === 'yonetici' || h.mimar || h.onay); };
+  const duyuruBitis = (x) => (Array.isArray(x.bitis) ? x.bitis[0] : x.bitis) || '';
+  const duyuruYayinda = (x) => { const bit = duyuruBitis(x); return !bit || bit >= bugun(); };
+
+  function bitisHesapla(sure, ozel) {
+    const s = SURE_SECENEKLERI.find((x) => x.id === sure);
+    if (s?.gun) return NT.c.gunEkle(bugun(), s.gun - 1);
+    return sure === 'ozel' ? ozel || '' : '';
+  }
+
+  function duyuruKalanBilgisi(duyuru) {
+    const bitis = duyuruBitis(duyuru);
+    if (!bitis) return { tip: 'suresiz', metin: cevir('Süresiz', 'No expiry') };
+    const fark = NT.c.gunFarki(bugun(), bitis);
+    if (fark < 0) return { tip: 'doldu', metin: cevir('Süresi doldu', 'Expired') };
+    if (fark === 0) return { tip: 'son-gun', metin: cevir('Bugün son gün', 'Last day today') };
+    if (fark === 1) return { tip: 'yarin', metin: cevir('Yarın son gün', 'Last day tomorrow') };
+    return { tip: 'kalan', metin: NT.dil.m('{0} gün kaldı', fark + 1) };
+  }
+
+  /* Süre düğmeleri: yeni duyuru formunda ve yöneticinin duyuru ayrıntısındaki "Süreyi değiştir" bölümünde ortak. */
+  function SureSecimi({ sure, setSure, ozelTarih, setOzelTarih }) {
+    const bitis = bitisHesapla(sure, ozelTarih);
+    return html`<div class="alan s12 pt-sure-alan">
+      <span id="pt-sure-etiket">${cevir('Yayın süresi', 'Publication duration')}</span>
+      <div class="pt-duyuru-sure-secimi" role="group" aria-labelledby="pt-sure-etiket">
+        ${SURE_SECENEKLERI.map((s) => html`<button type="button" key=${s.id} aria-pressed=${sure === s.id}
+          class=${'pt-sure-dugme' + (sure === s.id ? ' aktif' : '')} onClick=${() => setSure(s.id)}>${cevir(s.tr, s.en)}</button>`)}
+      </div>
+      ${sure === 'ozel' && html`<label class="pt-duyuru-ozel-kutu">${cevir('Bitiş tarihi', 'End date')}
+        <input type="date" class="girdi" min=${bugun()} value=${ozelTarih} onInput=${(e) => setOzelTarih(e.target.value)} /></label>`}
+      <small class="soluk pt-duyuru-sure-bilgi">
+        ${sure === 'suresiz' ? cevir('Duyuru siz kaldırana kadar panoda yayında kalır.', 'The announcement stays on the board until removed.')
+          : bitis ? html`<${Ikon} ad="takvim" boyut=${13} /> ${cevir('Son yayında kalma tarihi:', 'Expires on:')} <b>${NT.c.tarihYaz(bitis)}</b>`
+          : cevir('Lütfen bir bitiş tarihi belirleyin.', 'Please select an end date.')}
+      </small>
+    </div>`;
+  }
+
+  /* Yöneticinin duyuru ayrıntısındaki süre düzenleme: alan bazında yazılır (yalnız bitis ve sure değişir). Erken kaldırma bitişi düne çeker. */
+  function DuyuruSureDuzenle({ duyuru, depo, kapat }) {
+    const [acik, setAcik] = useState(false);
+    const ilkSure = (Array.isArray(duyuru.sure) ? duyuru.sure[0] : duyuru.sure) || (duyuruBitis(duyuru) ? 'ozel' : 'suresiz');
+    const [sure, setSure] = useState(SURE_SECENEKLERI.some((x) => x.id === ilkSure) ? ilkSure : 'ozel');
+    const [ozelTarih, setOzelTarih] = useState(duyuruBitis(duyuru));
+    const [kaldirSor, setKaldirSor] = useState(false);
+    const [bekle, setBekle] = useState(false);
+    const [hata, setHata] = useState('');
+    async function yaz(v, sonra) {
+      setBekle(true); setHata('');
+      try { await depo.kaydet([{ c: 'duyuru', k: duyuru.id, v }]); sonra(); }
+      catch { setHata(cevir('Duyuru kaydedilemedi. Tekrar deneyin.', 'Could not save the announcement. Try again.')); }
+      finally { setBekle(false); }
+    }
+    const bitis = bitisHesapla(sure, ozelTarih);
+    const gecerli = sure !== 'ozel' || !!ozelTarih;
+    return html`<div class="pt-duyuru-yonetim">
+      ${acik ? html`<div class="form-izgara">
+          <${SureSecimi} sure=${sure} setSure=${setSure} ozelTarih=${ozelTarih} setOzelTarih=${setOzelTarih} />
+          <div class="pt-duyuru-yonetim-dugmeler s12">
+            <button type="button" class="d" onClick=${() => setAcik(false)} disabled=${bekle}>${cevir('Vazgeç', 'Cancel')}</button>
+            <button type="button" class="d ana-d" disabled=${bekle || !gecerli} onClick=${() => yaz({ sure, bitis }, kapat)}>${cevir('Süreyi kaydet', 'Save duration')}</button>
+          </div></div>`
+        : html`<div class="pt-duyuru-yonetim-dugmeler">
+          <button type="button" class="d" onClick=${() => { setAcik(true); setKaldirSor(false); }}><${Ikon} ad="takvim" boyut=${15} />${cevir('Süreyi değiştir', 'Change duration')}</button>
+          ${kaldirSor
+            ? html`<button type="button" class="d tehlike" disabled=${bekle} onClick=${() => yaz({ bitis: NT.c.gunEkle(bugun(), -1) }, kapat)}>${cevir('Evet, panodan kaldır', 'Yes, remove from board')}</button>`
+            : html`<button type="button" class="d" onClick=${() => setKaldirSor(true)}>${cevir('Yayından kaldır', 'Remove from board')}</button>`}
+        </div>`}
+      ${hata && html`<p role="alert" class="hata-yazi">${hata}</p>`}
+    </div>`;
+  }
+
   function DuyuruFormu({ depo, kapat }) {
     const [baslik, setBaslik] = useState('');
     const [metin, setMetin] = useState('');
+    const [sure, setSure] = useState('1hafta');
+    const [ozelTarih, setOzelTarih] = useState('');
     const [hata, setHata] = useState('');
     const [bekle, setBekle] = useState(false);
     const [gorsel, setGorsel] = useState(null);
@@ -229,6 +319,10 @@
     async function kaydet(e) {
       e.preventDefault();
       if (bekle || !baslik.trim() || !metin.trim()) return;
+      if (sure === 'ozel' && !ozelTarih) {
+        setHata(cevir('Lütfen bir bitiş tarihi seçin.', 'Please choose an expiry date.'));
+        return;
+      }
       setBekle(true);
       try {
         const kucuk = gorsel && await NT.ui.resimKucult(gorsel, 1600);
@@ -237,10 +331,11 @@
           return;
         }
         const ek = kucuk && await depo.ekYaz(kucuk);
+        const bitis = bitisHesapla(sure, ozelTarih);
         const ozet = metin.trim().replace(/\s+/g, ' ');
         await depo.kaydet([{ c: 'duyuru', k: NT.c.uid(), v: {
           baslik: [baslik.trim()], ozet: [ozet.length > 100 ? ozet.slice(0, 99) + '…' : ozet],
-          metin: [metin.trim()], tarih: bugun(), ...(ek && { gorsel: ek }),
+          metin: [metin.trim()], tarih: bugun(), sure, ...(bitis && { bitis }), ...(ek && { gorsel: ek }),
         } }]);
         kapat();
       } catch {
@@ -251,6 +346,7 @@
       alt=${html`<button type="submit" form="pt-duyuru-form" class="d ana-d" disabled=${bekle || !baslik.trim() || !metin.trim()}>${cevir('Duyuruyu yayınla', 'Post announcement')}</button>`}>
       <form class="modal-ic form-izgara" id="pt-duyuru-form" onSubmit=${kaydet}>
         <label class="alan s12">${cevir('Başlık', 'Title')}<input class="girdi" maxLength="100" value=${baslik} onInput=${(e) => setBaslik(e.target.value)} required /></label>
+        <${SureSecimi} sure=${sure} setSure=${setSure} ozelTarih=${ozelTarih} setOzelTarih=${setOzelTarih} />
         <label class="alan s12">${cevir('Duyuru metni', 'Announcement text')}<textarea class="girdi" rows="5" maxLength="2000" value=${metin} onInput=${(e) => setMetin(e.target.value)} required /></label>
         <label class="alan s12">${cevir('Görsel (isteğe bağlı)', 'Image (optional)')}<input class="girdi" type="file" accept="image/jpeg,image/png,image/webp" disabled=${bekle} onChange=${gorselSec} /></label>
         ${hata && html`<p role="alert" class="hata-yazi s12">${hata}</p>`}
@@ -268,10 +364,10 @@
         ${BANT_SUS}
         <div class="pt-bant-ic">
           <div class="pt-ust">
-            <span class="pt-marka">
+            <a class="pt-marka" href=${NT.ui.panelSecimiAdresi()} title=${cevir('Paneller', 'Panels')}>
               <span class="pt-logo-kutu"><img src="uygulama/ortak/logo.svg" alt="SKYHEM" class="pt-logo" /></span>
               <span class="pt-marka-yazi"><b>${cevir("SKYHEM Takip")}</b><small>${cevir("Kimya · İş takip sistemleri")}</small></span>
-            </span>
+            </a>
             <span style="flex:1" />
             <span class="pt-saat" title=${tarih}><${Ikon} ad="saat" boyut=${15} />${saatYazi}</span>
             <${DilSecimi} /><${K.TemaDugmesi} />
@@ -299,7 +395,8 @@
   }
 
   function Portal() {
-    const { depo: duyuruDeposu, bekleyenTalepler } = useDuyurular(yonetici());
+    // 2.1: bekleyen personel talepleri yalnız onay yetkilisine gösterilir (sunucu da yalnız ona verir).
+    const { depo: duyuruDeposu, bekleyenTalepler } = useDuyurular(demo ? yonetici() : !!NT.c.hesap()?.onay);
     const [yeniDuyuru, setYeniDuyuru] = useState(false);
     const ozet = useOzetler();
     const git = (m) => { if (m.hazir) location.href = m.adres ? m.adres() : demo ? demoAdres(NT.c.adres(m.id)) : NT.c.adres(m.id); };
@@ -373,11 +470,12 @@
     const saat = simdi.getHours();
     const ad = (b.kullanici || '').split(' ')[0];
     const tarih = simdi.toLocaleDateString(NT.dil.yerel(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    const gorunenDuyurular = [...liste, ...(demo ? ORNEK_DUYURULAR : [])].filter(duyuruYayinda);
     return html`<div class="pt-sayfa pt-paneller">
       ${demo && html`<div class="sunum-seridi" role="alert"><${Ikon} ad="uyari" boyut=${16} /><span><b>${cevir("SUNUM MODU")}</b> ${cevir('· Sistemler örnek verilerle açılır.', '· Trackers open with sample data.')}</span><a href=${NT.c.adres('portal', { demo: false })}>${cevir("Gerçek verilerle aç →")}</a></div>`}
       <header class="pt-bant">${BANT_SUS}<div class="pt-bant-ic">
-        <div class="pt-ust"><span class="pt-marka"><span class="pt-logo-kutu"><img src="uygulama/ortak/logo.svg" alt="SKYHEM" class="pt-logo" /></span>
-          <span class="pt-marka-yazi"><b>${cevir("SKYHEM Takip")}</b><small>${cevir("Kimya · İş takip sistemleri")}</small></span></span>
+        <div class="pt-ust"><a class="pt-marka" href=${NT.ui.panelSecimiAdresi()} title=${cevir('Paneller', 'Panels')}><span class="pt-logo-kutu"><img src="uygulama/ortak/logo.svg" alt="SKYHEM" class="pt-logo" /></span>
+          <span class="pt-marka-yazi"><b>${cevir("SKYHEM Takip")}</b><small>${cevir("Kimya · İş takip sistemleri")}</small></span></a>
           <span style="flex:1" /><${DilSecimi} /><${K.TemaDugmesi} />${!demo && html`<span class="pt-kisi"><${Avatar} ad=${b.kullanici || '?'} kucuk />${b.kullanici}</span>`}</div>
         <div class="pt-selam"><h1>${cevir(saat < 11 ? 'Günaydın' : saat < 18 ? 'İyi günler' : 'İyi akşamlar')}${ad && !demo ? ', ' + ad : ''}.</h1>
           <p>${tarih} ${cevir('· Hangi panele gireceksiniz?', '· Which panel do you want to open?')}</p></div>
@@ -388,21 +486,46 @@
           <span class="pt-ozet"><span class="soluk">${p.sunum ? cevir('Örnek verilerle açılır', 'Opens with sample data') : { personel: cevir('Talepleriniz, bildirimleriniz ve işleriniz', 'Your requests, reports and tasks'), uretim: cevir('Üretim formları ve partiler', 'Production forms and batches') }[p.id] || cevir('Bugün kullandığınız sistemler', 'The trackers you use today')}</span></span>
           <span class="pt-git">${cevir("Aç")} <${Ikon} ad="ok" boyut=${16} /></span></button>`)}</div>
         <section class="pt-duyurular" aria-labelledby="pt-duyuru-baslik">
-          <h2 id="pt-duyuru-baslik"><${Ikon} ad="bilgi" boyut=${20} />${cevir('Duyuru panosu', 'Notice board')}</h2>
-          ${demo || liste.length ? html`<ul>${[...liste, ...(demo ? ORNEK_DUYURULAR : [])].map((x) => html`<li key=${x.id || x.baslik[0]}>
-            <button type="button" onClick=${() => setDuyuru(x)}>
-              <span class="pt-duyuru-tarih"><time dateTime=${x.tarih}>${NT.c.tarihYaz(x.tarih)}</time><${Ikon} ad="ok" boyut=${15} /></span>
-              <span class="pt-duyuru-govde"><span><b>${cevir(...x.baslik)}</b><small>${cevir(...x.ozet)}</small></span>
-                <${DuyuruGorseli} duyuru=${x} depo=${depo} /></span>
-            </button></li>`)}</ul>`
-            : html`<p>${cevir('Henüz duyuru yok.', 'No announcements yet.')}</p>`}
+          <div class="pt-duyurular-ust-bar">
+            <div class="pt-duyurular-baslik-sarmal">
+              <h2 id="pt-duyuru-baslik"><${Ikon} ad="bilgi" boyut=${18} />${cevir('Duyuru panosu', 'Notice board')}</h2>
+              ${gorunenDuyurular.length ? html`<span class="pt-duyuru-adet-rozet">${NT.dil.m('{0} duyuru', gorunenDuyurular.length)}</span>` : ''}
+            </div>
+          </div>
+          ${gorunenDuyurular.length ? html`<ul>${gorunenDuyurular.map((x) => {
+            const kalan = duyuruKalanBilgisi(x);
+            return html`<li key=${x.id || (Array.isArray(x.baslik) ? x.baslik[0] : x.baslik)}>
+              <button type="button" class="pt-duyuru-kart" onClick=${() => setDuyuru(x)}>
+                <div class="pt-duyuru-kart-ust">
+                  <span class="pt-duyuru-tarih"><time dateTime=${x.tarih}>${NT.c.tarihYaz(x.tarih)}</time></span>
+                  <span class=${'pt-duyuru-kalan ' + kalan.tip}>${kalan.metin}</span>
+                </div>
+                <div class="pt-duyuru-govde">
+                  <span class="pt-duyuru-metinler">
+                    <b class="pt-duyuru-baslik">${cevir(...(Array.isArray(x.baslik) ? x.baslik : [x.baslik]))}</b>
+                    <small class="pt-duyuru-ozet">${cevir(...(Array.isArray(x.ozet) ? x.ozet : [x.ozet || x.metin || '']))}</small>
+                  </span>
+                  <${DuyuruGorseli} duyuru=${x} depo=${depo} />
+                </div>
+                <div class="pt-duyuru-kart-alt">
+                  <span class="pt-duyuru-git">${cevir('Görüntüle', 'View')} <${Ikon} ad="ok" boyut=${14} /></span>
+                </div>
+              </button>
+            </li>`;
+          })}</ul>`
+          : html`<div class="pt-duyuru-bos"><${Ikon} ad="bilgi" boyut=${22} /><p>${cevir('Henüz duyuru yok.', 'No announcements yet.')}</p></div>`}
         </section>
       </main>
       <footer class="pt-not">${cevir('Paneller aynı kayıtlarla çalışır; herkes hesabının yetkisindeki panelleri görür.', 'The panels share the same records; everyone sees the panels their account allows.')}${window.NT_SURUM_AKTIF ? ` · ${cevir('Program sürümü')} ${NT.c.surumYaz(window.NT_SURUM_AKTIF.surum)}` : ''}</footer>
-      ${duyuru && html`<${NT.ui.Modal} baslik=${cevir(...duyuru.baslik)} kapat=${() => setDuyuru(null)}>
-        <div class="modal-ic"><time class="soluk kucuk" dateTime=${duyuru.tarih}>${NT.c.tarihYaz(duyuru.tarih)}</time>
-          <p class="pt-duyuru-metin">${cevir(...duyuru.metin)}</p>
-          <${DuyuruGorseli} key=${duyuru.id || duyuru.baslik[0]} duyuru=${duyuru} depo=${depo} detay />
+      ${duyuru && html`<${NT.ui.Modal} baslik=${cevir(...(Array.isArray(duyuru.baslik) ? duyuru.baslik : [duyuru.baslik]))} kapat=${() => setDuyuru(null)}>
+        <div class="modal-ic pt-duyuru-detay-icerik">
+          <div class="pt-duyuru-detay-bilgi">
+            <time class="soluk kucuk" dateTime=${duyuru.tarih}><${Ikon} ad="takvim" boyut=${13} /> ${NT.c.tarihYaz(duyuru.tarih)}</time>
+            <span class=${'pt-duyuru-kalan ' + duyuruKalanBilgisi(duyuru).tip}>${duyuruKalanBilgisi(duyuru).metin}</span>
+          </div>
+          <p class="pt-duyuru-metin">${cevir(...(Array.isArray(duyuru.metin) ? duyuru.metin : [duyuru.metin || duyuru.ozet]))}</p>
+          <${DuyuruGorseli} key=${duyuru.id || (Array.isArray(duyuru.baslik) ? duyuru.baslik[0] : duyuru.baslik)} duyuru=${duyuru} depo=${depo} detay />
+          ${depo && duyuruYazabilir() && !String(duyuru.id || '').startsWith('ornek-') && html`<${DuyuruSureDuzenle} key=${duyuru.id} duyuru=${duyuru} depo=${depo} kapat=${() => setDuyuru(null)} />`}
         </div><//>`}
     </div>`;
   }

@@ -712,19 +712,39 @@
   }
 
   /* ---------------- Faturalar ---------------- */
+  /* Faturalar: yıl çipi ve ay aralığıyla süzülen aylık kartlar (Öneri Postası, Farukcan Bey, 2026-11-24). Excel süzülen aylarla sınırlıdır. */
+  function FaturaKarti({ x }) {
+    return html`<button type="button" class="ym-fatura" data-ay=${x.ay} onClick=${() => faturaAc(x.ay)}>
+      <span class="ym-fatura-ust"><b>${Y.ayAdi(x.ay)}</b><${KontrolRozeti} x=${x} /></span>
+      <span class="ym-ogunler">${Y.OGUNLER.map((o) => {
+        const f = x.girilen.includes(o) ? sayi(x.fatura[o.id]) : null;
+        return html`<span class="ym-ogun"><small>${cevir(o.ad)}</small><b>${x.adet[o.id] || (f != null ? 0 : '—')}</b>
+          ${f != null && html`<em class=${f !== x.adet[o.id] ? 'fark' : ''}>${cevir("fatura")} ${f}</em>`}</span>`;
+      })}
+        <span class="ym-ogun toplam"><small>${cevir("Toplam")}</small><b>${x.toplam}</b>${x.girilen.length > 0 && html`<em>${cevir("fatura")} ${x.faturaToplam}</em>`}</span></span>
+      ${x.fatura?.faturaNo && html`<span class="ym-fatura-no">${cevir("Fatura no")} ${x.fatura.faturaNo}</span>`}
+    </button>`;
+  }
   function Faturalar() {
     const d = depo();
-    const liste = Y.aylar(d).slice().reverse().map((a) => Y.ayOzet(d, a)).filter((x) => x.toplam || x.fatura);
-    return html`<${K.Selam} baslik=${cevir("Faturalar")} sag=${html`<button class="d" onClick=${() => excelFatura(liste)}><${Ikon} ad="indir" boyut=${15} />Excel</button>`}>
+    const [yil, setYil] = useState('');
+    const [bas, setBas] = useState('');
+    const [bit, setBit] = useState('');
+    const hepsi = Y.aylar(d).slice().reverse().map((a) => Y.ayOzet(d, a)).filter((x) => x.toplam || x.fatura);
+    const yillar = [...new Set(hepsi.map((x) => x.ay.slice(0, 4)))];
+    const liste = hepsi.filter((x) => (!yil || x.ay.startsWith(yil)) && (!bas || x.ay >= bas) && (!bit || x.ay <= bit));
+    const suzgecVar = !!(yil || bas || bit);
+    return html`<${K.Selam} baslik=${cevir("Faturalar")} sag=${liste.length > 0 && html`<button class="d" onClick=${() => excelFatura(liste)}><${Ikon} ad="indir" boyut=${15} />Excel</button>`}>
         ${cevir("Ay sonunda Desbaş’ın faturasındaki öğün adetlerini girin; bizim günlük kayıtlarımızın toplamıyla karşılaştırılır.")}<//>
-      <${K.Kart}>
-        ${liste.length ? html`<div class="tablo-kap"><table class="tablo"><thead><tr><th>${cevir("Dönem")}</th>${Y.OGUNLER.map((o) => html`<th class="sag">${cevir(o.ad)}</th>`)}<th class="sag">${cevir("Toplam")}</th><th>${cevir("Durum")}</th><th>${cevir("Fatura no")}</th></tr></thead><tbody>
-          ${liste.map((x) => html`<tr class="tik" onClick=${() => faturaAc(x.ay)}><td><b>${Y.ayAdi(x.ay)}</b></td>
-            ${Y.OGUNLER.map((o) => { const f = x.girilen.includes(o) ? sayi(x.fatura[o.id]) : null; return html`<td class="sag sayi">${x.adet[o.id] || (f != null ? 0 : html`<span class="soluk">—</span>`)}${f != null && html`<div class=${'kucuk ' + (f === x.adet[o.id] ? 'soluk' : '')} style=${f !== x.adet[o.id] ? 'color:var(--yok);font-weight:700' : ''}>${cevir("fatura")} ${f}</div>`}</td>`; })}
-            <td class="sag sayi"><b>${x.toplam}</b>${x.girilen.length > 0 && html`<div class="kucuk soluk">${cevir("fatura")} ${x.faturaToplam}</div>`}</td>
-            <td><${KontrolRozeti} x=${x} /></td><td class="mono kucuk">${x.fatura?.faturaNo || ''}</td></tr>`)}
-        </tbody></table></div>` : html`<${BosDurum} ikon="fatura" baslik=${cevir("Kayıt yok")} />`}
-      <//>`;
+      <div class="ym-suzgec">
+        <div class="ym-yil-cipler" role="group" aria-label=${cevir("Yıl")}>${['', ...yillar].map((y) => html`<button type="button" class=${'ym-yil-cip' + (yil === y ? ' secili' : '')} aria-pressed=${yil === y} onClick=${() => setYil(y)}>${y || cevir("Tümü")}</button>`)}</div>
+        <label class="ym-ay-alan">${cevir("Başlangıç ayı")}<input class="girdi" type="month" value=${bas} max=${bit || undefined} onInput=${(e) => setBas(e.target.value)} /></label>
+        <label class="ym-ay-alan">${cevir("Bitiş ayı")}<input class="girdi" type="month" value=${bit} min=${bas || undefined} onInput=${(e) => setBit(e.target.value)} /></label>
+        ${suzgecVar && html`<button type="button" class="d hayalet kucuk-d" onClick=${() => { setYil(''); setBas(''); setBit(''); }}><${Ikon} ad="kapat" boyut=${14} />${cevir("Süzgeci temizle")}</button>`}
+        <span class="soluk kucuk ym-sayi">${NT.dil.m('{0} ay', liste.length)}</span>
+      </div>
+      ${liste.length ? html`<div class="ym-faturalar">${liste.map((x) => html`<${FaturaKarti} key=${x.ay} x=${x} />`)}</div>`
+        : html`<${K.Kart}><${BosDurum} ikon="fatura" baslik=${cevir(suzgecVar ? "Bu süzgeçte fatura yok" : "Kayıt yok")} /><//>`}`;
   }
 
   /* ---------------- Ayarlar ---------------- */

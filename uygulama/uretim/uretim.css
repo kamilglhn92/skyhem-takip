@@ -300,6 +300,11 @@ td.disari .ur-girdi, td.gecersiz .ur-girdi { border-color: var(--yok); backgroun
 .us-raf { display:grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap:8px; }
 .us-raf .us-yuva { width:100%; min-width:0; min-height:132px; display:flex; flex-direction:column; justify-content:center; align-items:center; gap:5px; border:1px solid var(--cizgi); border-radius:12px; background:var(--yuzey2); color:var(--murekkep); }
 .us-raf .us-yuva .rozet-n { top:4px; right:5px; }
+/* Dolu stok: Hammadde ve Son ürün grupları alt alta */
+.us-raf.us-raf-gruplu { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; }
+.us-raf-grup h3 { margin:0 0 6px; font:700 12.5px var(--baslik); letter-spacing:.03em; text-transform:uppercase; color:var(--ikincil); }
+.us-raf-yuvalar { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+.us-raf-gruplu .us-yuva { min-height:112px; }
 .us-raf .us-yuva:hover { border-color:var(--ana); }
 .us-yuva small,.us-kap small,.us-akis small,.us-malzemeler small { display:block; color:var(--ikincil); }
 .us-malzemeler { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }

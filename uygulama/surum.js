@@ -1,5 +1,5 @@
 window.NT_SURUM = {
-  "surum": 23,
+  "surum": 24,
   "sayfalar": {
     "portal": {
       "baslik": "SKYHEM Takip",
@@ -55,7 +55,7 @@ window.NT_SURUM = {
       "modul": { "sunumKapali": true, "id": "enerji" },
       "css": ["uygulama/ortak/stil.css", "uygulama/ortak/tezgah.css", "uygulama/enerji/enerji.css"],
       "js": ["uygulama/ortak/preact-htm.js", "uygulama/ortak/cekirdek.js", "uygulama/ortak/dil.js", "uygulama/ortak/xlsx.js", "uygulama/ortak/depo.js", "uygulama/ortak/bulut.js", "uygulama/ortak/baglanti.js", "uygulama/ortak/bilesenler.js", "uygulama/ortak/kabuk.js",
-        "uygulama/enerji/hesap.js", "uygulama/enerji/demo.js", "uygulama/enerji/arayuz.js"]
+        "uygulama/enerji/hesap.js", "uygulama/enerji/fatura.js", "uygulama/enerji/demo.js", "uygulama/enerji/arayuz.js"]
     },
     "uretim": {
       "baslik": "Üretim · SKYHEM",

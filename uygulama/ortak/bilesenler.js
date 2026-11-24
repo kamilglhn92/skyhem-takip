@@ -259,18 +259,69 @@
     } catch { return []; }
   }
 
-  function UygulamaOnerileri({ demo }) {
+  /* Öneri Postası kararları (2.1, sekreter kararı 2026-11-24): onay yetkilisi (Farukcan Bey) ve sistem mimarı (Kamil) bütün önerileri
+     görür, karar verir ve siler. Gönderen kendi önerisini ve kararını görür. (Personel › Öneri / şikâyet ayrıdır; onu yalnız Farukcan Bey görür.) */
+  const ONERI_DURUM = {
+    yeni: ['Yeni', 'New', 'kritik'], degerlendiriliyor: ['Değerlendiriliyor', 'Under review', 'bilgi'], gundemde: ['Gündeme alındı', 'On the agenda', 'bilgi'],
+    kabul: ['Kabul edildi', 'Accepted', 'iyi'], devam: ['Yapılıyor', 'In progress', 'bilgi'], uygulandi: ['Uygulandı', 'Done', 'iyi'], reddedildi: ['Reddedildi', 'Declined', 'yok'],
+  };
+  const KABUL_DURUMLARI = ['kabul', 'devam', 'uygulandi'];
+  const oneriDurumu = (id) => ONERI_DURUM[id] || ONERI_DURUM.yeni;
+  function sunumOneriYaz(liste) {
+    try { localStorage.setItem(DEMO_ONERILERI, JSON.stringify(liste)); } catch { /* sunum kaydı isteğe bağlı */ }
+  }
+
+  function OneriKarari({ x, demo, degisti }) {
+    const [durum, setDurum] = useState(x.durum || 'yeni');
+    const [not, setNot] = useState(x.karar_notu || '');
+    const [mesgul, setMesgul] = useState(false);
+    const [hata, setHata] = useState('');
+    const degisik = durum !== (x.durum || 'yeni') || not.trim() !== (x.karar_notu || '');
+    async function kaydet() {
+      setMesgul(true); setHata('');
+      try {
+        if (demo) sunumOneriYaz(sunumOnerileri().map((o) => (o.id === x.id ? { ...o, durum, karar_notu: not.trim() || null, karar_veren: NT.baglanti.kullanici, karar_tarihi: new Date().toISOString() } : o)));
+        else await NT.bulut.uygulamaOnerisiKarar(x.id, durum, not.trim() || null);
+        bildir(cevir('Karar kaydedildi.', 'Decision saved.'));
+        degisti();
+      } catch { setHata(cevir('Karar kaydedilemedi. Tekrar deneyin.', 'The decision could not be saved. Try again.')); }
+      finally { setMesgul(false); }
+    }
+    async function sil() {
+      if (!(await onayla(cevir('Bu öneri kalıcı olarak silinsin mi? Geri alınamaz.', 'Delete this suggestion permanently? This cannot be undone.'), { baslik: cevir('Sil'), evet: cevir('Sil'), tehlike: true }))) return;
+      setMesgul(true); setHata('');
+      try {
+        if (demo) sunumOneriYaz(sunumOnerileri().filter((o) => o.id !== x.id));
+        else await NT.bulut.uygulamaOnerisiSil(x.id);
+        bildir(cevir('Öneri silindi.', 'Suggestion deleted.'));
+        degisti();
+      } catch { setHata(cevir('Öneri silinemedi. Tekrar deneyin.', 'The suggestion could not be deleted. Try again.')); setMesgul(false); }
+    }
+    return html`<div class="op-karar">
+      <select class="girdi" value=${durum} disabled=${mesgul} onChange=${(e) => setDurum(e.target.value)} aria-label=${cevir('Karar', 'Decision')}>
+        ${Object.entries(ONERI_DURUM).map(([id, [tr, en]]) => html`<option value=${id}>${cevir(tr, en)}</option>`)}</select>
+      <input class="girdi" value=${not} maxlength="1500" disabled=${mesgul} onInput=${(e) => setNot(e.target.value)} placeholder=${cevir('Not (gönderen görür)', 'Note (the sender sees it)')} />
+      <button type="button" class="d ana-d kucuk-d" disabled=${mesgul || !degisik} onClick=${kaydet}>${cevir('Kaydet')}</button>
+      <button type="button" class="d tehlike kucuk-d" disabled=${mesgul} onClick=${sil} aria-label=${cevir('Sil')}><${Ikon} ad="cop" boyut=${14} /></button>
+      ${hata && html`<p role="alert" class="op-hata">${hata}</p>`}
+    </div>`;
+  }
+
+  /* kip: 'gelen' (onay yetkilisi ve sistem mimarı, hepsi), 'benim' (gönderenin kendi önerileri). */
+  function UygulamaOnerileri({ demo, kip, ad }) {
     const [sayfa, setSayfa] = useState(0);
     const [sonuc, setSonuc] = useState({ kayitlar: null, hata: false });
     const [tekrar, setTekrar] = useState(0);
     useEffect(() => {
       let guncel = true;
       const bas = ONERI_SAYFA * sayfa;
-      setSonuc({ kayitlar: null, hata: false });
+      setSonuc((x) => ({ kayitlar: x.kayitlar, hata: false }));
+      const uyan = (o) => kip === 'benim' ? o.gonderen === ad : kip === 'kabul' ? KABUL_DURUMLARI.includes(o.durum) : true;
+      const suzgec = kip === 'benim' ? 'gonderen=eq.' + encodeURIComponent(ad) : kip === 'kabul' ? 'durum=in.(' + KABUL_DURUMLARI.join(',') + ')' : '';
       const oku = async () => {
         try {
-          const kayitlar = demo ? sunumOnerileri().slice(bas, bas + ONERI_SAYFA + 1)
-            : await NT.bulut.uygulamaOnerileriniOku(bas, ONERI_SAYFA + 1);
+          const kayitlar = demo ? sunumOnerileri().filter(uyan).slice(bas, bas + ONERI_SAYFA + 1)
+            : await NT.bulut.uygulamaOnerileriniOku(bas, ONERI_SAYFA + 1, suzgec);
           if (guncel) setSonuc({ kayitlar, hata: false });
         } catch {
           if (guncel) setSonuc({ kayitlar: null, hata: true });
@@ -278,29 +329,37 @@
       };
       oku();
       return () => { guncel = false; };
-    }, [sayfa, tekrar, demo]);
+    }, [sayfa, tekrar, demo, kip]);
     if (sonuc.hata) return html`<p role="alert">${cevir('Öneri kutusu açılmadı.', 'The suggestion inbox could not be opened.')}
       <button type="button" class="d kucuk-d" onClick=${() => setTekrar((x) => x + 1)}>${cevir('Tekrar dene', 'Try again')}</button></p>`;
     if (!sonuc.kayitlar) return html`<p role="status" class="soluk">${cevir('Yükleniyor…')}</p>`;
-    return html`${sonuc.kayitlar.length ? html`<ul class="op-gelen" tabindex="0" aria-label=${cevir('Uygulama önerileri', 'App suggestions')}>${sonuc.kayitlar.slice(0, ONERI_SAYFA).map((x) => html`<li key=${x.id}>
-      <small>${oneriPanelAdi(x.panel)} · ${x.gonderen} ·
-        <time dateTime=${x.olusturuldu}>${NT.c.tarihYaz(NT.c.bugun(new Date(x.olusturuldu)))}</time></small>
-      <p>${x.metin}</p>
-    </li>`)}</ul>` : html`<p class="soluk">${cevir('Henüz uygulama önerisi yok.', 'There are no app suggestions yet.')}</p>`}
+    const bos = kip === 'benim' ? cevir('Henüz öneri göndermediniz.', 'You have not sent any suggestions yet.')
+      : kip === 'kabul' ? cevir('Kabul edilmiş öneri yok.', 'There are no accepted suggestions.') : cevir('Henüz uygulama önerisi yok.', 'There are no app suggestions yet.');
+    return html`${sonuc.kayitlar.length ? html`<ul class="op-gelen" tabindex="0" aria-label=${cevir('Uygulama önerileri', 'App suggestions')}>${sonuc.kayitlar.slice(0, ONERI_SAYFA).map((x) => {
+      const [tr, en, rozet] = oneriDurumu(x.durum);
+      return html`<li key=${x.id}>
+        <small>${oneriPanelAdi(x.panel)}${kip !== 'benim' && x.gonderen ? ' · ' + x.gonderen : ''} ·
+          <time dateTime=${x.olusturuldu}>${NT.c.tarihYaz(NT.c.bugun(new Date(x.olusturuldu)))}</time>
+          <span class=${'rozet ' + rozet}>${cevir(tr, en)}</span></small>
+        <p>${x.metin}</p>
+        ${kip !== 'gelen' && x.karar_notu && html`<p class="op-not"><b>${x.karar_veren || cevir('Karar', 'Decision')}:</b> ${x.karar_notu}</p>`}
+        ${kip === 'gelen' && html`<${OneriKarari} key=${x.id + ':' + (x.durum || '') + ':' + (x.karar_notu || '')} x=${x} demo=${demo} degisti=${() => setTekrar((n) => n + 1)} />`}
+      </li>`;
+    })}</ul>` : html`<p class="soluk">${bos}</p>`}
       ${(sayfa > 0 || sonuc.kayitlar.length > ONERI_SAYFA) && html`<div class="op-sayfalama">
         <button type="button" class="d kucuk-d" disabled=${sayfa === 0} onClick=${() => setSayfa(sayfa - 1)}>${cevir('Önceki', 'Previous')}</button>
         <button type="button" class="d kucuk-d" disabled=${sonuc.kayitlar.length <= ONERI_SAYFA} onClick=${() => setSayfa(sayfa + 1)}>${cevir('Sonraki', 'Next')}</button>
       </div>`}`;
   }
 
-  function OneriPostasiPenceresi({ panel, demo, mimar, ad, kapat, durgun, hareketDegistir }) {
-    const [gelen, setGelen] = useState(false);
+  function OneriPostasiPenceresi({ panel, demo, mimar, onay, yonetici, ad, kapat, durgun, hareketDegistir }) {
+    const [sekme, setSekme] = useState('yaz');
     const [metin, setMetin] = useState('');
     const [mesgul, setMesgul] = useState(false);
     const [hata, setHata] = useState('');
     const girdi = useRef();
     const kilit = useRef(false);
-    useEffect(() => { if (!gelen) girdi.current?.focus(); }, [gelen]);
+    useEffect(() => { if (sekme === 'yaz') girdi.current?.focus(); }, [sekme]);
     async function gonder(e) {
       e.preventDefault();
       const temiz = metin.trim();
@@ -310,12 +369,13 @@
       setHata('');
       try {
         if (demo) {
-          const kayit = { id: NT.c.uid(), panel, metin: temiz, gonderen: ad, olusturuldu: new Date().toISOString() };
-          localStorage.setItem(DEMO_ONERILERI, JSON.stringify([kayit, ...sunumOnerileri()]));
+          const kayit = { id: NT.c.uid(), panel, metin: temiz, gonderen: ad, olusturuldu: new Date().toISOString(), durum: 'yeni' };
+          sunumOneriYaz([kayit, ...sunumOnerileri()]);
         } else {
           await NT.bulut.uygulamaOnerisiYaz(panel, temiz);
         }
-        kapat();
+        setMetin('');
+        setSekme('benim');
         bildir(cevir('Uygulama öneriniz kaydedildi.', 'Your app suggestion was saved.'));
       } catch {
         setHata(cevir('Öneri kaydedilemedi. Bağlantıyı kontrol edip tekrar deneyin.', 'The suggestion could not be saved. Check your connection and try again.'));
@@ -324,20 +384,21 @@
         setMesgul(false);
       }
     }
+    const sekmeler = [['yaz', cevir('Öneri yaz', 'Write a suggestion')], ['benim', cevir('Önerilerim', 'My suggestions')],
+      (onay || mimar) && ['gelen', cevir('Gelen öneriler', 'Incoming suggestions')]].filter(Boolean);
     return html`<${Modal} dar odagiKoru baslik=${cevir('Öneri Postası', 'Suggestion Mailbox')}
       kapat=${() => { if (!kilit.current) kapat(); }}
       alt=${html`<div class="sol"><button type="button" class="d hayalet kucuk-d" onClick=${hareketDegistir}>${cevir(durgun ? 'Hareketi aç' : 'Hareketi durdur', durgun ? 'Enable motion' : 'Pause motion')}</button></div>
-        ${!gelen && html`<button type="submit" form="op-form" class="d ana-d" disabled=${mesgul || metin.trim().length < 5}>${mesgul ? cevir('Gönderiliyor…', 'Sending…') : cevir('Öneriyi gönder', 'Send suggestion')}</button>`}`}>
+        ${sekme === 'yaz' && html`<button type="submit" form="op-form" class="d ana-d" disabled=${mesgul || metin.trim().length < 5}>${mesgul ? cevir('Gönderiliyor…', 'Sending…') : cevir('Öneriyi gönder', 'Send suggestion')}</button>`}`}>
       <div class="modal-ic op-pencere">
-        ${mimar && html`<div class="op-sekmeler">
-          <button type="button" class="d kucuk-d" disabled=${mesgul} aria-pressed=${!gelen} onClick=${() => setGelen(false)}>${cevir('Öneri yaz', 'Write a suggestion')}</button>
-          <button type="button" class="d kucuk-d" disabled=${mesgul} aria-pressed=${gelen} onClick=${() => setGelen(true)}>${cevir('Uygulama öneri kutusu', 'App suggestion inbox')}</button>
-        </div>`}
-        ${gelen ? html`<${UygulamaOnerileri} demo=${demo} />` : html`<form id="op-form" onSubmit=${gonder}>
+        <div class="op-sekmeler">${sekmeler.map(([id, yazi]) => html`
+          <button type="button" key=${id} class="d kucuk-d" disabled=${mesgul} aria-pressed=${sekme === id} onClick=${() => setSekme(id)}>${yazi}</button>`)}</div>
+        ${sekme !== 'yaz' ? html`<${UygulamaOnerileri} demo=${demo} kip=${sekme} ad=${ad} />` : html`<form id="op-form" onSubmit=${gonder}>
           <p class="op-panel">${oneriPanelAdi(panel)}</p>
           <label for="op-metin">${cevir('SKYHEM Takip’te neyi iyileştirebiliriz?', 'What could we improve in SKYHEM Takip?')}</label>
           <textarea id="op-metin" ref=${girdi} class="girdi" rows="4" maxlength="1500" value=${metin} onInput=${(e) => setMetin(e.target.value)} readonly=${mesgul} aria-describedby="op-bilgi"></textarea>
-          <small id="op-bilgi" class="soluk">${cevir('Önerin, adınla birlikte sistem mimarına gider.', 'Your suggestion goes to the system architect with your name.')}</small>
+          <small id="op-bilgi" class="soluk">${cevir('Önerin adınla birlikte sistem mimarına (Kamil) ve Farukcan Bey’e gider. Kararı Önerilerim sekmesinden izlersin.', 'Your suggestion goes to the system architect (Kamil) and Farukcan Bey with your name. Follow the decision under My suggestions.')}</small>
+          ${yonetici && html`<small class="soluk op-duyuru-notu">${cevir('Bu kutu yalnız program hakkındaki öneriler içindir. Personele duyuru için Yönetim panelindeki “Yeni duyuru” düğmesini kullanın.', 'This box is only for suggestions about the app. To post a notice to staff, use “New announcement” on the Management panel.')}</small>`}
           ${hata && html`<p role="alert" class="op-hata">${hata}</p>`}
         </form>`}
       </div>
@@ -355,7 +416,35 @@
     const sinir = (n, boyut) => Math.max(8, Math.min(Math.round(n), boyut - 56));
     return { x: sinir(x, window.innerWidth), y: sinir(y, window.innerHeight) };
   }
-  function OneriPostasi({ panel, demo, mimar, ad }) {
+  /* Maskotun dikkat çeken kısa hareketleri (2.1, sekreter isteği: "göze batsın"). Süreler stil.css › op-oyun-* ile aynı. */
+  const OYUNLAR = { selam: 3400, zipla: 1100, salla: 900, don: 1300, mektup: 2200, nabiz: 1700, takla: 1200, dans: 2400 };
+  /* Damla'nın gövdesi: döner cisim. Damla kesitinin sağ yarısı dikey eksen etrafında 10°'de bir dizilir (36 yarım dilim); her açıdan
+     damla görünür. Her dilim yüzey yönüne göre ışıklanır (Lambert; ışık sol üst önden), böylece yuvarlak gölgelenme oluşur.
+     Kesit 30 × 38 görünüm kutusunda, eksen x = 15, sivri uç yukarıda. */
+  const DAMLA_YARIM = 'M15 1C17 6 28 15 28 24A13 13 0 0 1 15 37Z';
+  const DAMLA_DILIMLERI = Array.from({ length: 36 }, (_, i) => {
+    const a = i * 10;
+    const r = (a * Math.PI) / 180;
+    // CSS rotateY(a): +x yönü (cos a, 0, -sin a) olur; z izleyiciye doğru.
+    const isik = Math.max(0, -0.55 * Math.cos(r) + 0.83 * -Math.sin(r));
+    const k = 0.12 + 0.88 * Math.pow(isik, 1.3);
+    const karis = (x, y) => Math.round(x + (y - x) * k);
+    return { a, renk: `rgb(${karis(16, 136)},${karis(66, 214)},${karis(43, 165)})` };
+  });
+  const DamlaGovdesi = () => html`
+    <svg class="op-tanim" width="0" height="0" aria-hidden="true">
+      <defs>
+        <linearGradient id="opd-dikey" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#fff" stop-opacity=".22" /><stop offset=".45" stop-color="#fff" stop-opacity="0" />
+          <stop offset=".8" stop-color="#0b2a1c" stop-opacity=".12" /><stop offset="1" stop-color="#0b2a1c" stop-opacity=".38" />
+        </linearGradient>
+      </defs>
+    </svg>
+    ${DAMLA_DILIMLERI.map(({ a, renk }) => html`<svg key=${a} class="op-dilim" style=${'--a:' + a + 'deg'} viewBox="15 0 15 38" aria-hidden="true">
+      <path d=${DAMLA_YARIM} fill=${renk} /><path d=${DAMLA_YARIM} fill="url(#opd-dikey)" /></svg>`)}
+    <i class="op-parla"></i>`;
+  const BALONLAR = [['Önerin var mı?', 'Got an idea?'], ['Bir fikrin mi var?', 'Have a suggestion?'], ['Bana yaz!', 'Write to me!']];
+  function OneriPostasi({ panel, demo, mimar, onay, yonetici, ad }) {
     const [konum, setKonum] = useState(() => {
       const kayitli = postaAyarOku('konum');
       return Number.isFinite(kayitli?.x) && Number.isFinite(kayitli?.y) ? postaSinirla(kayitli.x, kayitli.y) : null;
@@ -365,6 +454,57 @@
     const dugme = useRef();
     const surukleme = useRef(null);
     const tasindi = useRef(false);
+    const [oyun, setOyun] = useState({ ad: '', balon: 0, sag: false });
+    const maskot = useRef();
+    /* Damla'nın gözleri fare imlecini izler (yalnız ince işaretçide; hareket azaltma açıkken ve "Hareketi durdur"da durur). */
+    useEffect(() => {
+      const el = maskot.current;
+      const ince = window.matchMedia?.('(hover: hover) and (pointer: fine)');
+      const azHareket = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+      if (!el || durgun || !ince?.matches) return undefined;
+      let kare = 0;
+      const izle = (e) => {
+        if (kare || azHareket?.matches) return;
+        kare = requestAnimationFrame(() => {
+          kare = 0;
+          const r = el.getBoundingClientRect();
+          const dx = e.clientX - (r.left + r.width / 2);
+          const dy = e.clientY - (r.top + r.height / 2);
+          const uzaklik = Math.hypot(dx, dy) || 1;
+          const k = Math.min(1, uzaklik / 90);
+          el.style.setProperty('--gx', (dx / uzaklik * k).toFixed(2));
+          el.style.setProperty('--gy', (dy / uzaklik * k).toFixed(2));
+        });
+      };
+      window.addEventListener('pointermove', izle, { passive: true });
+      return () => { window.removeEventListener('pointermove', izle); cancelAnimationFrame(kare); el.style.removeProperty('--gx'); el.style.removeProperty('--gy'); };
+    }, [durgun]);
+    /* Birkaç saniyede bir, art arda aynısı gelmeyecek biçimde rastgele bir hareket. İlk hareket selamdır.
+       Pencere açıkken, "Hareketi durdur" seçiliyken, sekme arka plandayken ve sistemde hareket azaltma açıkken oynamaz. */
+    useEffect(() => {
+      if (durgun || acik) { setOyun((o) => (o.ad ? { ...o, ad: '' } : o)); return undefined; }
+      const azHareket = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+      let plan;
+      let bitis;
+      let son = '';
+      const sec = () => {
+        if (!son) return 'selam';
+        const adlar = Object.keys(OYUNLAR).filter((x) => x !== son);
+        return adlar[Math.floor(Math.random() * adlar.length)];
+      };
+      const oyna = () => {
+        if (!azHareket?.matches && !document.hidden && !surukleme.current) {
+          son = sec();
+          const kutu = dugme.current?.getBoundingClientRect();
+          setOyun({ ad: son, balon: Math.floor(Math.random() * BALONLAR.length), sag: !!kutu && kutu.left < 190 });
+          clearTimeout(bitis);
+          bitis = setTimeout(() => setOyun((o) => ({ ...o, ad: '' })), OYUNLAR[son]);
+        }
+        plan = setTimeout(oyna, 6000 + Math.random() * 6000);
+      };
+      plan = setTimeout(oyna, 2500);
+      return () => { clearTimeout(plan); clearTimeout(bitis); };
+    }, [durgun, acik]);
     useEffect(() => {
       const boyutDegisti = () => setKonum((k) => k ? postaSinirla(k.x, k.y) : null);
       window.addEventListener('resize', boyutDegisti);
@@ -406,17 +546,24 @@
       requestAnimationFrame(() => dugme.current?.focus({ preventScroll: true }));
     }
     const etiket = cevir('Uygulama önerisi', 'App suggestion');
-    return html`<button ref=${dugme} type="button" class=${'op-posta' + (konum ? ' sabit' : '') + (durgun ? ' hareket-kapali' : '')} aria-label=${etiket}
+    return html`<button ref=${dugme} type="button" class=${'op-posta' + (konum ? ' sabit' : '') + (durgun ? ' hareket-kapali' : '') + (oyun.ad ? ' oyun-' + oyun.ad : '') + (oyun.sag ? ' balon-sag' : '')} aria-label=${etiket}
       aria-description=${cevir('Yön tuşlarıyla yerini değiştirin.', 'Use the arrow keys to move it.')} aria-haspopup="dialog"
       style=${konum ? { left: konum.x + 'px', top: konum.y + 'px', right: 'auto', bottom: 'auto' } : undefined}
       onPointerDown=${baslat} onPointerMove=${tasi} onPointerUp=${bitir} onPointerCancel=${bitir} onLostPointerCapture=${bitir} onKeyDown=${klavyeyleTasi}
       onClick=${(e) => { if (!tasindi.current || e.detail === 0) setAcik(true); }}>
-        <span class="op-maskot" aria-hidden="true">
-          <i class="op-golge"></i>
-          <span class="op-sandik"><i class="op-on"></i><i class="op-sag"></i><i class="op-kapak"></i><i class="op-zarf"></i></span>
+        <span class="op-maskot" aria-hidden="true" ref=${maskot}>
+          <i class="op-golge"></i><i class="op-halka"></i><i class="op-halka ikinci"></i>
+          <span class="op-govde"><span class="op-egim">
+            <i class="op-ayak sol"></i><i class="op-ayak sag"></i><i class="op-kol sol"></i>
+            <i class="op-filiz"></i><i class="op-filiz capraz"></i><${DamlaGovdesi} />
+            <span class="op-yuz"><i class="op-goz sol"><i class="op-bebek"></i></i><i class="op-goz sag"><i class="op-bebek"></i></i>
+              <i class="op-yanak sol"></i><i class="op-yanak sag"></i><i class="op-agiz"></i></span>
+            <i class="op-kol sag"></i><i class="op-zarf"></i>
+          </span></span>
+          ${oyun.ad === 'selam' && html`<span class="op-balon">${cevir(...BALONLAR[oyun.balon])}</span>`}
         </span>
       </button>
-      ${acik && html`<${OneriPostasiPenceresi} ...${{ panel, demo, mimar, ad, kapat, durgun }}
+      ${acik && html`<${OneriPostasiPenceresi} ...${{ panel, demo, mimar, onay, yonetici, ad, kapat, durgun }}
         hareketDegistir=${() => { postaAyarYaz('durgun', !durgun); setDurgun(!durgun); }} />`}`;
   }
 
@@ -483,7 +630,9 @@
       ${!demo && b.durum === 'hazir' && Number(surum?.surum) >= 21 &&
         html`<${Yenilikler} key=${surum.surum + ':' + (hesap?.kullanici || b.kullanici)} surum=${Number(surum.surum)} notlar=${surum.notlar} hesap=${hesap} ad=${b.kullanici} />`}
       ${postaVar && html`<${OneriPostasi} panel=${panel} demo=${demo} ad=${demo ? demoAdi || 'Sunum' : hesap.ad}
-        mimar=${demo ? ['kamil', 'kamil gülhan'].includes(NT.c.kucuk(demoAdi)) : hesap.mimar} />`}
+        mimar=${demo ? ['kamil', 'kamil gülhan'].includes(NT.c.kucuk(demoAdi)) : hesap.mimar}
+        onay=${demo ? NT.c.kucuk(String(demoAdi || '')).startsWith('farukcan') : !!hesap.onay}
+        yonetici=${demo ? !NT.personelDemo?.personelMi?.(demoAdi) : hesap.rol === 'yonetici'} />`}
       <div class="bildirimler" role="status" aria-live="polite">
         ${ui.bildirimler.map((b) => html`<div key=${b.id} class=${'bildirim ' + b.tur}>
           <span>${b.mesaj}</span>
@@ -691,6 +840,9 @@
   </svg>`;
 
   /* Her modülün sol menüsünde: karşılama ekranına (tüm sistemler) dönüş. Sunum modunda sunum modunda kalır. */
+  /* Sol üstteki SKYHEM logosu her sayfada panel seçimine (ilk karşılama ekranı) götürür (sekreter isteği, 2026-11-24). */
+  const panelSecimiAdresi = () => NT.c.adres('portal', { kullanici: new URLSearchParams(location.search).get('kullanici') });
+
   function AnaEkranLinki() {
     // Personel rolü yönetim karşılamasına giremez; panel seçimine döner.
     return html`<a class="tz-anaekran" href=${NT.c.adres('portal', { panel: NT.c.personelRolu() ? undefined : 'yonetim', kullanici: new URLSearchParams(location.search).get('kullanici') })} title=${cevir("Karşılama ekranına dön")}><${Ikon} ad="geri" boyut=${15} />${cevir("Tüm sistemler")}</a>`;
@@ -834,6 +986,6 @@
     <//>`;
   }
 
-  NT.ui = { Kurulum, KartDetayDugmesi, KayitDetay, DetayBolumu, DetayEkleri, HataKutusu, ekAc, EkOnizleme, Ikon, YOLLAR, Sise, AmbalajCizimi, StokRozeti, SevkRozeti, Parti, Avatar, Modal, Alan, AdetGirdi, Oneri, BosDurum, GlobalKatman, Gecmis, GecmisBolumu, Ekler, BelgeKutusu, resimKucult, bildir, onayla, ALAN_ADLARI, DEGER_YAZ, DURUM_BILGI, AnaEkranLinki, BantSus, karsilama };
+  NT.ui = { Kurulum, KartDetayDugmesi, KayitDetay, DetayBolumu, DetayEkleri, HataKutusu, ekAc, EkOnizleme, Ikon, YOLLAR, Sise, AmbalajCizimi, StokRozeti, SevkRozeti, Parti, Avatar, Modal, Alan, AdetGirdi, Oneri, BosDurum, GlobalKatman, Gecmis, GecmisBolumu, Ekler, BelgeKutusu, resimKucult, bildir, onayla, ALAN_ADLARI, DEGER_YAZ, DURUM_BILGI, AnaEkranLinki, panelSecimiAdresi, BantSus, karsilama };
   Object.assign(NT.ui, { PERSONEL, kisiAdi, kisiListesi, KisiSec });
 })();

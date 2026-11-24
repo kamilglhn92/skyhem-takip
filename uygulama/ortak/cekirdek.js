@@ -52,6 +52,7 @@
     if (s < 3600) return NT.dil?.m('{0} dk önce', Math.round(s / 60)) ?? `${Math.round(s / 60)} dk önce`;
     if (s < 86400) return NT.dil?.m('{0} sa önce', Math.round(s / 3600)) ?? `${Math.round(s / 3600)} sa önce`;
     const g = Math.round(s / 86400);
+    if (g === 1) return NT.dil?.t('1 gün önce') ?? '1 gün önce'; // İngilizcede tekil ("1 day ago")
     return g < 30 ? (NT.dil?.m('{0} gün önce', g) ?? `${g} gün önce`) : tarihYaz(bugun(new Date(ms)));
   }
 

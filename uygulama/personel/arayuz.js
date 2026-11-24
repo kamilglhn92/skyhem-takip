@@ -53,7 +53,7 @@
     const d = depo();
     const gorulduKoleksiyonu = `${koleksiyon}_goruldu`;
     useEffect(() => {
-      if (!YONETIM || sahip === b.kullanici || d.kayit(gorulduKoleksiyonu, id)) return;
+      if (!YONETIM || !onayYetkilisi() || sahip === b.kullanici || d.kayit(gorulduKoleksiyonu, id)) return;
       const islem = DEMO
         ? d.numuneIslem((guncel) => guncel.kayit(gorulduKoleksiyonu, id) ? [] : [{ c: gorulduKoleksiyonu, k: id, v: {} }])
         : b.hesap && d.rpc('personel_goruldu', { koleksiyon, anahtar: id }).then(() => d.tara());
@@ -94,7 +94,7 @@
       try {
         sonuc = await yaz();
       } catch (e) {
-        setHata(e.name === 'BaglantiYok' || depo()?.cevrimici === false
+        setHata(e.name === 'Hazirlaniyor' ? e.message : e.name === 'BaglantiYok' || depo()?.cevrimici === false
           ? c('Gönderilemedi. İnternet bağlantısını kontrol edip tekrar deneyin.', 'Could not send. Check your internet connection and try again.')
           : c('Sunucu kaydı kabul etmedi. Formdaki bilgiler duruyor. Tekrar deneyin.', 'The server rejected the submission. Your entries are still in the form. Try again.'));
         return;
@@ -155,6 +155,32 @@
         ${f.izinTur === 'raporlu' && html`<div class="pn-gizli-ek"><${BelgeKutusu} foto kameraVeGaleri gizli talep kilitli=${gonderim.bekliyor} yuklemeDegis=${setFotoYukleniyor}
           baslik=${c('Rapor fotoğrafı', 'Sick note photo')} ekler=${f.rapor} degis=${s('rapor')} />
           <span class="pn-kilit"><${Ikon} ad="goz" boyut=${14} />${c('Yalnız yönetim görür (sağlık bilgisi).', 'Only management can see it (health data).')}</span></div>`}
+      </div><//>`;
+  }
+
+  /* Genel talep (2.1): izin, malzeme, arıza dışındaki istekler (satın alma, abonelik, eğitim, yazılım…). Onay ve yazışma talepteki gibidir. */
+  function GenelTalepFormu({ kapat }) {
+    const d = depo();
+    const [f, setF] = useState({ konu: '', aciklama: '', acil: false });
+    const [denendi, setDenendi] = useState(false);
+    const gonderim = useGonderim();
+    const s = (k) => (v) => setF((p) => ({ ...p, [k]: v }));
+    const hata = { konu: f.konu.trim().length < 3 && c('Konuyu kısaca yazın', 'Briefly write the subject'), aciklama: f.aciklama.trim().length < 5 && c('Ne istediğinizi ve nedenini yazın', 'Write what you need and why') };
+    function gonder() {
+      setDenendi(true);
+      if (hata.konu || hata.aciklama) return;
+      gonderim.calistir(() => talepYaz(d, 'diger', { konu: f.konu.trim(), aciklama: f.aciklama.trim(), acil: f.acil }), (no) => {
+        kapat();
+        K.ac(Gonderildi, { baslik: c('Talebiniz gönderildi', 'Request sent'), metin: gonderildiMetni(no, '{0} numaralı talebiniz onaya gönderildi. Karar ve mesajlar Taleplerim’de görünür.', 'Your request {0} has been sent for approval. Decisions and messages appear under My requests.') });
+      });
+    }
+    return html`<${Modal} baslik=${c('Genel talep', 'Other request')} kapat=${kapat} sinif="pn-form"
+      alt=${html`<${GonderimAlt} gonderim=${gonderim} kapat=${kapat} gonder=${gonder} etiket=${c('Talebi gönder', 'Send request')} />`}>
+      <div class="modal-ic pn-alanlar">
+        <p class="pn-aciklama">${c('Satın alma, abonelik, eğitim, yazılım gibi izin, malzeme ve arıza dışındaki istekleriniz için. Onay yetkilisi karar verir; gerekirse talep üzerinden yazışırsınız.', 'For purchases, subscriptions, training, software and other needs that are not leave, material or a fault. The approver decides; you can exchange messages on the request.')}</p>
+        <${Alan} etiket=${c('Konu', 'Subject')} hata=${denendi && hata.konu}><input class="girdi" value=${f.konu} maxlength="120" onInput=${(e) => s('konu')(e.target.value)} placeholder=${c('Örn: Yazılım aboneliği', 'e.g. Software subscription')} /><//>
+        <${Alan} etiket=${c('Açıklama', 'Description')} hata=${denendi && hata.aciklama}><textarea class="girdi" rows="4" value=${f.aciklama} onInput=${(e) => s('aciklama')(e.target.value)} placeholder=${c('Ne gerekiyor, neden, yaklaşık maliyet…', 'What is needed, why, approximate cost…')} /><//>
+        <${Anahtar} deger=${f.acil} degis=${s('acil')}>${c('Acil', 'Urgent')}<//>
       </div><//>`;
   }
 
@@ -271,7 +297,9 @@
       alt=${html`<${GonderimAlt} gonderim=${gonderim} kapat=${kapat} gonder=${gonder} etiket=${c('Gönder', 'Send')} devreDisi=${fotoYukleniyor} />`}>
       <div class="modal-ic pn-alanlar">
         ${ramak ? html`<p class="pn-aciklama">${c('Bir kaza az kalsın oluyorsa ya da tehlikeli bir durum görürseniz yazın. Amaç suçlu bulmak değil, kazayı olmadan önlemek.', 'If an accident almost happened or you see a hazard, report it. The aim is not to blame anyone but to prevent the accident.')}</p>`
-          : html`<${Secenekler} liste=${P.BILDIRIM_TURLERI.filter((x) => x.id !== 'ramak')} deger=${f.tur} degis=${s('tur')} />`}
+          : html`<${Secenekler} liste=${P.BILDIRIM_TURLERI.filter((x) => x.id !== 'ramak')} deger=${f.tur} degis=${s('tur')} />
+            <div class="uyari-kutu bilgi pn-talep-yonlendir"><${Ikon} ad="bilgi" /><span>${c('Bir şey istiyorsanız (satın alma, abonelik, malzeme, izin) talep olarak gönderin; onay ve takip Taleplerim’de olur.', 'If you need something (a purchase, subscription, material, leave), send it as a request; approval and tracking happen under My requests.')}
+              <button type="button" class="d hayalet kucuk-d" onClick=${() => { kapat(); K.ac(GenelTalepFormu); }}>${c('Genel talep aç', 'Open other request')}</button></span></div>`}
         <${Alan} etiket=${ramak ? c('Ne gördünüz / ne oldu?', 'What did you see / what happened?') : c('Mesajınız', 'Your message')} hata=${denendi && kisa && c('Biraz daha ayrıntı yazın', 'Please add a bit more detail')}>
           <textarea class="girdi" rows="4" value=${f.metin} onInput=${(e) => s('metin')(e.target.value)} /><//>
         ${ramak && html`<${Alan} etiket=${c('Nerede?', 'Where?')}><input class="girdi" value=${f.yer} onInput=${(e) => s('yer')(e.target.value)} placeholder=${c('Örn: Depo girişi', 'e.g. Warehouse entrance')} /><//>`}
@@ -347,6 +375,67 @@
     return cm('İzin talebi kaydedilemedi. {0}', 'The leave request could not be saved. {0}', e.message);
   }
 
+  /* ---------------- Yazışma (2.1) ----------------
+     Onay yetkilisi her kayda, sahibi kendi kaydına yazar. İsimsiz bildirimin sahibi takip koduyla yazar; adı hiçbir yere yazılmaz. */
+  /* 2.1 sunucu kuralı yayın gününe kadar canlıda yok (sekreter kararı 2026-11-24): mesaj sunucuda reddedilirse bunu açıkça söyle. */
+  async function mesajYaz(...a) {
+    try { return await mesajYazIc(...a); } catch (e) {
+      if (/PGRST202|Could not find the function|row-level security/i.test(e.detay || '') || e.name === 'KodHatasi') {
+        throw Object.assign(new Error(c('Yazışma 2.1 yayınında açılacak; sunucu henüz hazır değil.', 'Messaging opens with release 2.1; the server is not ready yet.')), { name: 'Hazirlaniyor' });
+      }
+      throw e;
+    }
+  }
+  async function mesajYazIc(d, koleksiyon, kayit, metin, isimsiz) {
+    if (isimsiz && !DEMO) {
+      await d.rpc('isimsiz_mesaj', { kod: kayit.takipKodu, metin });
+      await isimsizleriGetir(d, [kayit.takipKodu]);
+      return;
+    }
+    await d.numuneIslem(() => [{ c: 'mesaj', k: uid(), u: isimsiz ? 'İsimsiz' : b.kullanici,
+      v: { kayit: kayit.id, koleksiyon, metin, kim: isimsiz ? '' : b.kullanici, isimsiz: !!isimsiz, tarih: bugun() } }]);
+  }
+  function Yazisma({ koleksiyon, kayit }) {
+    const d = depo();
+    const [metin, setMetin] = useState('');
+    const gonderim = useGonderim();
+    const liste = P.mesajlar(d, kayit.id);
+    const eskiCevap = koleksiyon === 'bildirim' ? kayit.cevap : '';
+    const sahibim = kayit.isimsiz ? anonimKodlar().includes(kayit.takipKodu) : !!kayit.sahip && kayit.sahip === b.kullanici;
+    const yazabilir = !kayit._silindi && (sahibim || (YONETIM && onayYetkilisi()));
+    // Personel kaydı açınca gelen mesajlar "Seni bekleyen" alanından düşer.
+    useEffect(() => {
+      if (YONETIM) return;
+      const g = gorulduler();
+      for (const m of liste) if (m.kim && m.kim !== b.kullanici && !g.has('mesaj:' + m.id)) gorulduYaz('mesaj:' + m.id);
+    }, [liste.length]);
+    if (!liste.length && !eskiCevap && !yazabilir) return null;
+    const gonder = () => {
+      const temiz = metin.trim();
+      if (!temiz) return;
+      gonderim.calistir(() => mesajYaz(d, koleksiyon, kayit, temiz, sahibim && kayit.isimsiz), () => setMetin(''));
+    };
+    return html`<section class="tz-detay-bolum pn-yazisma"><h3><span>${c('Yazışma', 'Messages')}</span></h3>
+      ${eskiCevap || liste.length ? html`<ul class="pn-mesajlar">
+        ${eskiCevap && html`<li class="yonetim"><b>${c('Yönetim', 'Management')}</b><p>${eskiCevap}</p></li>`}
+        ${liste.map((m) => {
+          const yonetimden = !m.isimsiz && m.kim !== kayit.sahip;
+          const ben = m.isimsiz ? sahibim && !YONETIM : m.kim === b.kullanici;
+          return html`<li key=${m.id} class=${(yonetimden ? 'yonetim' : 'sahip') + (ben ? ' ben' : '')}>
+            <b>${m.isimsiz ? c('İsimsiz', 'Anonymous') : m.kim}</b><small>${onceYaz(m._olusturma)}</small><p>${m.metin}</p></li>`;
+        })}</ul>` : html`<p class="soluk kucuk">${c('Henüz mesaj yok.', 'No messages yet.')}</p>`}
+      ${yazabilir && html`<div class="pn-mesaj-yaz">
+        <textarea class="girdi" rows="2" maxlength="2000" value=${metin} onInput=${(e) => setMetin(e.target.value)} aria-label=${c('Mesaj', 'Message')}
+          placeholder=${sahibim ? c('Yönetime mesaj yazın', 'Write to management') : c('Mesajınız (kaydın sahibi görür)', 'Your message (the sender will see it)')} />
+        ${gonderim.hata && html`<div class="uyari-kutu kritik" role="alert"><${Ikon} ad="uyari" /><span>${gonderim.hata}</span></div>`}
+        <button type="button" class="d ana-d kucuk-d" disabled=${!metin.trim() || gonderim.bekliyor} onClick=${gonder}><${Ikon} ad="ok" boyut=${15} />${gonderim.bekliyor ? c('Gönderiliyor…', 'Sending…') : c('Mesaj gönder', 'Send message')}</button>
+      </div>`}
+    </section>`;
+  }
+  /* Silme yalnız onay yetkilisinde (2.1); çöp kutusuna gider, geri alınabilir. */
+  const SilDugmesi = ({ koleksiyon, kayit, kapat }) => (YONETIM && onayYetkilisi() && !kayit._silindi
+    ? html`<button type="button" class="d tehlike kucuk-d pn-sil" onClick=${async () => { if (await K.sil(koleksiyon, kayit, kayit.no)) kapat(); }}><${Ikon} ad="cop" boyut=${15} />${c('Sil', 'Delete')}</button>` : null);
+
   /* ---------------- Talep ve bildirim ayrıntısı (iki görünümde ortak) ---------------- */
   function TalepDetay({ talep: ilk, kapat }) {
     const d = depo();
@@ -358,6 +447,7 @@
     const alanlar = t.tur === 'izin' ? [[c('İzin türü', 'Leave type'), adi(P.izinTuru(t.izinTur))], [c('Tarihler', 'Dates'), t.bas === t.bit ? tarihYaz(t.bas) : `${tarihYaz(t.bas)} – ${tarihYaz(t.bit)}`], [c('Gün', 'Days'), t.gun], [c('Açıklama', 'Note'), t.aciklama]]
       : t.tur === 'malzeme' ? [[c('Malzemeler', 'Items'), html`<${MalzemeKalemleri} t=${t} />`, true], [c('Neden', 'Reason'), t.neden], [c('Acil', 'Urgent'), t.acil ? c('Evet', 'Yes') : '']]
       : t.tur === 'numune' ? [[c('Stok durumu', 'Stock status'), adi(P.stokTuru(t.stokTur))], [c('Açıklama', 'Description'), t.aciklama, true]]
+      : t.tur === 'diger' ? [[c('Konu', 'Subject'), t.konu], [c('Açıklama', 'Description'), t.aciklama, true], [c('Acil', 'Urgent'), t.acil ? c('Evet', 'Yes') : '']]
         : [[c('Yer', 'Location'), t.yer], [c('Açıklama', 'Description'), t.aciklama], [c('Makine durdu', 'Machine stopped'), t.durdu ? c('Evet', 'Yes') : '']];
     const izinDurum = yonetimde && t.tur === 'izin' && t.izinTur === 'yillik' ? P.izinDurumu(d, t.sahip) : null;
     return html`<${NT.ui.KayitDetay} baslik=${adi(tur)} durum=${html`<${Rozet} durum=${t.durum} /><${GorulduRozeti} koleksiyon="talep" kayit=${t} />`} ozet=${ozet} kapat=${kapat}>
@@ -365,6 +455,8 @@
       ${izinDurum && html`<div class="uyari-kutu bilgi"><${Ikon} ad="takvim" /><span>${cm('{0}: bu izin yılı hakkı {1} gün, kullanılan {2}, kalan {3}.', '{0}: entitlement {1} days this leave year, used {2}, left {3}.', t.sahip, izinDurum.hak, izinDurum.kullanilan, izinDurum.kalan)}</span></div>`}
       ${t.karar && html`<${NT.ui.DetayBolumu} baslik=${c('Karar', 'Decision')} ikon="daire_tik" alanlar=${[[c('Karar veren', 'Decided by'), t.karar.kim], [c('Tarih', 'Date'), tarihYaz(t.karar.tarih)], [c('Not', 'Note'), t.karar.not, true]]} />`}
       ${yonetimde && t.durum === 'bekliyor' && html`<${KararDugmeleri} talep=${t} sonra=${kapat} />`}
+      <${Yazisma} koleksiyon="talep" kayit=${t} />
+      <div class="pn-detay-alt"><${SilDugmesi} koleksiyon="talep" kayit=${t} kapat=${kapat} /></div>
     <//>`;
   }
 
@@ -405,22 +497,23 @@
     const d = depo();
     const x = d.kayit('bildirim', ilk.id) || ilk;
     useYonetimGoruldu('bildirim', x);
-    const [cevap, setCevap] = useState(x.cevap || '');
     const tur = P.bildirimTuru(x.tur);
-    const guncelle = async (durum) => {
-      await d.kaydet([{ c: 'bildirim', k: x.id, v: { durum, cevap: cevap.trim() } }]);
+    const yetki = YONETIM && onayYetkilisi() && !x._silindi;
+    /* 2.1: durum tek dokunuşla değişir; açıklama ve cevap yazışmadan gider (kullanıcı önerisi). */
+    const durumYaz = async (durum) => {
+      if (durum === x.durum) return;
+      await d.kaydet([{ c: 'bildirim', k: x.id, v: { durum } }]);
       bildir(cm('{0}: {1}.', '{0}: {1}.', x.no, adi(P.BILDIRIM_DURUM[durum])));
-      if (durum !== 'okundu') kapat();
     };
     const ozet = [[c('Numara', 'No'), x.no], [c('Tarih', 'Date'), tarihYaz(x.tarih)], [c('Gönderen', 'From'), x.isimsiz ? html`<span class="rozet mor"><${Ikon} ad="goz" />${c('İsimsiz', 'Anonymous')}</span>` : x.sahip]];
     return html`<${NT.ui.KayitDetay} baslik=${adi(tur)} durum=${html`<${Rozet} durum=${x.durum} tablo=${P.BILDIRIM_DURUM} /><${GorulduRozeti} koleksiyon="bildirim" kayit=${x} />`} ozet=${ozet} kapat=${kapat}>
       <${NT.ui.DetayBolumu} baslik=${c('Bildirim', 'Report')} ikon=${tur.ikon} alanlar=${[[c('Yer', 'Location'), x.yer], [c('Metin', 'Text'), x.metin, true]]} belgeler=${[[c('Fotoğraf', 'Photo'), x.foto]]} />
-      ${YONETIM ? html`<section class="tz-detay-bolum"><h3><span>${c('Cevap / alınan önlem', 'Reply / action taken')}</span></h3>
-          <textarea class="girdi" rows="3" value=${cevap} onInput=${(e) => setCevap(e.target.value)} placeholder=${c('Personel bu cevabı görür', 'Staff will see this reply')} />
-          ${yonetici() ? html`<div class="pn-karar">${x.durum === 'yeni' && html`<button class="d kucuk-d" onClick=${() => guncelle('okundu')}><${Ikon} ad="goz" boyut=${15} />${c('Okundu', 'Mark read')}</button>`}
-            <button class="d ana-d kucuk-d" disabled=${!cevap.trim()} onClick=${() => guncelle('onlem')}><${Ikon} ad="tik" boyut=${15} />${c('Önlem alındı', 'Action taken')}</button>
-            <button class="d kucuk-d" onClick=${() => guncelle('kapandi')}>${c('Kapat', 'Close')}</button></div>` : html`<span class="soluk kucuk">${c('Cevabı yalnız Yönetici yazar', 'Only managers reply')}</span>`}</section>`
-        : x.cevap && html`<${NT.ui.DetayBolumu} baslik=${c('Yönetimin cevabı', 'Management reply')} ikon="daire_tik" alanlar=${[[c('Cevap', 'Reply'), x.cevap, true]]} />`}
+      ${yetki && html`<section class="tz-detay-bolum"><h3><span>${c('Durum', 'Status')}</span></h3>
+        <div class="pn-secenekler pn-durumlar" role="radiogroup" aria-label=${c('Durum', 'Status')}>${P.BILDIRIM_KARARLARI.map((id) => html`
+          <button type="button" role="radio" key=${id} aria-checked=${x.durum === id} class=${x.durum === id ? 'secili' : ''} onClick=${() => durumYaz(id)}>${adi(P.BILDIRIM_DURUM[id])}</button>`)}</div>
+        <small class="soluk">${x.isimsiz ? c('Gönderen durumu ve mesajları takip koduyla görür.', 'The sender sees the status and messages with the tracking code.') : c('Gönderen durumu ve mesajları kendi ekranında görür.', 'The sender sees the status and messages on their own screen.')}</small></section>`}
+      <${Yazisma} koleksiyon="bildirim" kayit=${x} />
+      <div class="pn-detay-alt"><${SilDugmesi} koleksiyon="bildirim" kayit=${x} kapat=${kapat} /></div>
     <//>`;
   }
 
@@ -442,6 +535,7 @@
     { id: 'ramak', ad: 'Ramak kala', en: 'Near miss', alt: 'İsimsiz gönderilebilir', altEn: 'Can be anonymous', ikon: 'uyari', ac: () => K.ac(BildirimFormu, { ramak: true }) },
     { id: 'izin', ad: 'İzin talebi', en: 'Leave request', alt: 'Yıllık, mazeret, rapor', altEn: 'Annual, excused, sick', ikon: 'takvim', ac: () => K.ac(IzinFormu) },
     { id: 'oneri', ad: 'Öneri / şikâyet', en: 'Suggestion / complaint', alt: 'İsimsiz gönderilebilir', altEn: 'Can be anonymous', ikon: 'bilgi', ac: () => K.ac(BildirimFormu, {}) },
+    { id: 'diger', ad: 'Genel talep', en: 'Other request', alt: 'Satın alma, abonelik, eğitim…', altEn: 'Purchases, subscriptions, training…', ikon: 'liste', ac: () => K.ac(GenelTalepFormu) },
   ];
 
   function TalepSatiri({ t }) {
@@ -562,14 +656,33 @@
       if (!g.has(anahtar)) isler.push({ id: anahtar, ikon: P.TALEP_DURUM[t.durum].ikon, sinif: t.durum === 'reddedildi' ? 'red' : 'iyi',
         metin: `${adi(P.talepTuru(t.tur))} · ${adi(P.TALEP_DURUM[t.durum]).toLocaleLowerCase(NT.dil.yerel())}`, fn: ac(anahtar, TalepDetay, { talep: t }) });
     }
-    for (const x of benimBildirimlerim(d)) {
+    const benimBildirimler = benimBildirimlerim(d);
+    for (const x of benimBildirimler) {
       if (x.durum === 'yeni' || (!x.cevap && x.durum === 'okundu')) continue;
       const anahtar = `bildirim:${x.id}:${x.durum}`;
-      if (!g.has(anahtar)) isler.push({ id: anahtar, ikon: 'bilgi', sinif: 'iyi',
-        metin: cm('{0} bildirimine cevap geldi', 'Reply to your {0} report', adi(P.bildirimTuru(x.tur), 'kisa').toLocaleLowerCase(NT.dil.yerel())), fn: ac(anahtar, BildirimDetay, { bildirim: x }) });
+      if (!g.has(anahtar)) isler.push({ id: anahtar, ikon: 'bilgi', sinif: x.durum === 'reddedildi' ? 'red' : 'iyi',
+        metin: x.durum === 'okundu' ? cm('{0} bildirimine cevap geldi', 'Reply to your {0} report', adi(P.bildirimTuru(x.tur), 'kisa').toLocaleLowerCase(NT.dil.yerel()))
+          : `${adi(P.bildirimTuru(x.tur), 'kisa')} · ${adi(P.BILDIRIM_DURUM[x.durum] || P.BILDIRIM_DURUM.yeni).toLocaleLowerCase(NT.dil.yerel())}`,
+        fn: ac(anahtar, BildirimDetay, { bildirim: x }) });
+    }
+    /* 2.1: yönetimden gelen yeni mesajlar (son 14 gün) */
+    const benimKayitlar = new Map([...P.benimTaleplerim(d, b.kullanici).map((t) => [t.id, ['talep', t]]), ...benimBildirimler.map((x) => [x.id, ['bildirim', x]])]);
+    const yeniMesajlar = new Map();
+    for (const m of d.kayitlar('mesaj')) {
+      if (!benimKayitlar.has(m.kayit) || m.isimsiz || !m.kim || m.kim === b.kullanici || (m.tarih || '') < sinir || g.has('mesaj:' + m.id)) continue;
+      yeniMesajlar.set(m.kayit, [...(yeniMesajlar.get(m.kayit) || []), m.id]);
+    }
+    for (const [kayitId, idler] of yeniMesajlar) {
+      const [kol, kayit] = benimKayitlar.get(kayitId);
+      isler.push({ id: 'mesaj:' + kayitId, ikon: 'bilgi', sinif: 'iyi',
+        metin: idler.length > 1 ? cm('{0} kaydına {1} yeni mesaj', '{1} new messages on {0}', kayit.no, idler.length) : cm('{0} kaydına yeni mesaj', 'New message on {0}', kayit.no),
+        fn: () => { for (const id of idler) gorulduYaz('mesaj:' + id); K.ac(kol === 'talep' ? TalepDetay : BildirimDetay, kol === 'talep' ? { talep: kayit } : { bildirim: kayit }); } });
     }
     const duyurular = [...d.kayitlar('duyuru'), ...(b.mod === 'demo' ? NT.personelDemo.ORNEK_DUYURULAR : [])]
-      .filter((x) => (x.tarih || '') >= sinir && !g.has('duyuru:' + x.id)).sort((a, x) => ((x.tarih || '') > (a.tarih || '') ? 1 : -1));
+      .filter((x) => {
+        const bit = Array.isArray(x.bitis) ? x.bitis[0] : (x.bitis || '');
+        return (x.tarih || '') >= sinir && (!bit || bit >= bg) && !g.has('duyuru:' + x.id);
+      }).sort((a, x) => ((x.tarih || '') > (a.tarih || '') ? 1 : -1));
     if (duyurular.length === 1) isler.push({ id: 'duyuru', ikon: 'bilgi', sinif: 'duyuru', metin: cm('Duyuru: {0}', 'Notice: {0}', duyuruYazi(duyurular[0].baslik)), fn: ac('duyuru:' + duyurular[0].id, DuyuruDetay, { duyuru: duyurular[0] }) });
     else if (duyurular.length) isler.push({ id: 'duyuru', ikon: 'bilgi', sinif: 'duyuru', metin: cm('{0} yeni duyuru', '{0} new notices', duyurular.length), fn: () => K.ac(DuyuruListesi, { liste: duyurular }) });
     const yakin = P.benimTaleplerim(d, b.kullanici).find((t) => t.tur === 'izin' && t.durum === 'onaylandi' && t.bas >= bg && t.bas <= P.gunEkle(bg, 7));
@@ -619,6 +732,7 @@
       ariza: talepOzeti('ariza'),
       ramak: bildirimOzeti(bildirimler.find((x) => x.tur === 'ramak')),
       oneri: bildirimOzeti(bildirimler.find((x) => x.tur === 'oneri' || x.tur === 'sikayet')),
+      diger: talepOzeti('diger'),
     };
     return html`
       <div class="pn-serit">
@@ -648,6 +762,8 @@
       ${liste.length ? html`<ul class="pn-liste">${liste.map((t) => html`<${TalepSatiri} key=${t.id} t=${t} />`)}</ul>` : html`<${BosDurum} ikon="liste" baslik=${c('Talep yok', 'No requests')} />`}`;
   }
 
+  /* Kartlarda gösterilen son yönetim cevabı: 2.1 yazışmasındaki son yönetim mesajı, yoksa eski tek cevap. */
+  const sonCevap = (d, x) => P.mesajlar(d, x.id).filter((m) => !m.isimsiz && m.kim !== x.sahip).at(-1)?.metin || x.cevap || '';
   function Bildirimlerim() {
     const d = depo();
     const [kod, setKod] = useState('');
@@ -664,12 +780,12 @@
         <button type="button" class="d" onClick=${() => K.ac(BildirimFormu, {})}><${Ikon} ad="bilgi" boyut=${16} />${c('Öneri / şikâyet yaz', 'Write a suggestion / complaint')}</button></div>
       <div class="pn-bildirim-kartlar">${benim.length ? benim.map((x) => html`<button type="button" key=${x.id} class="pn-bildirim-karti" onClick=${() => K.ac(BildirimDetay, { bildirim: x })}>
         <${TurSimge} tur=${x.tur} bildirim /><span><b>${adi(P.bildirimTuru(x.tur), 'kisa')}</b><span>${x.metin}</span>
-        ${x.cevap && html`<small>${x.cevap}</small>`}${x.isimsiz && html`<small>${c('İsimsiz', 'Anonymous')}</small>`}</span>
+        ${sonCevap(d, x) && html`<small>${sonCevap(d, x)}</small>`}${x.isimsiz && html`<small>${c('İsimsiz', 'Anonymous')}</small>`}</span>
         <span class="pn-kayit-rozetleri"><${Rozet} durum=${x.durum} tablo=${P.BILDIRIM_DURUM} /><${GorulduRozeti} koleksiyon="bildirim" kayit=${x} /></span></button>`)
         : html`<p class="soluk">${c('Henüz bir şey bildirmediniz. Yukarıdaki düğmelerle ramak kala, öneri ya da şikâyet gönderebilirsiniz.', 'You have not reported anything yet. Use the buttons above to send a near miss, suggestion or complaint.')}</p>`}</div>
       <section class="pn-bolum pn-kod-sor"><h2>${c('İsimsiz bildirimimi sorgula', 'Check my anonymous report')}</h2>
         <input class="girdi mono" value=${kod} onInput=${(e) => setKod(e.target.value)} placeholder="ABC-123" autocomplete="off" spellcheck="false" />
-        ${temiz.length >= 6 && (bulunan ? html`<div class="pn-sonuc" onClick=${() => K.ac(BildirimDetay, { bildirim: bulunan })}><${TurSimge} tur=${bulunan.tur} bildirim /><span><b>${adi(P.bildirimTuru(bulunan.tur), 'kisa')}</b><small>${bulunan.cevap || c('Henüz cevap yok', 'No reply yet')}</small></span><span class="pn-kayit-rozetleri"><${Rozet} durum=${bulunan.durum} tablo=${P.BILDIRIM_DURUM} /><${GorulduRozeti} koleksiyon="bildirim" kayit=${bulunan} /></span></div>`
+        ${temiz.length >= 6 && (bulunan ? html`<div class="pn-sonuc" onClick=${() => K.ac(BildirimDetay, { bildirim: bulunan })}><${TurSimge} tur=${bulunan.tur} bildirim /><span><b>${adi(P.bildirimTuru(bulunan.tur), 'kisa')}</b><small>${sonCevap(d, bulunan) || c('Henüz cevap yok', 'No reply yet')}</small></span><span class="pn-kayit-rozetleri"><${Rozet} durum=${bulunan.durum} tablo=${P.BILDIRIM_DURUM} /><${GorulduRozeti} koleksiyon="bildirim" kayit=${bulunan} /></span></div>`
           : html`<p class="soluk kucuk">${c('Bu kodla bildirim bulunamadı.', 'No report found with this code.')}</p>`)}
       </section>`;
   }
@@ -725,7 +841,7 @@
       <header class="pn-panel-bant">
         <div class="pn-panel-ic">
           <div class="pn-panel-ust">
-            <a class="pn-marka" href="#/ana" aria-label=${c('Ana sayfa', 'Home')}><span class="pn-marka-logo"><img src="uygulama/ortak/logo.svg" alt="SKYHEM" /></span><b>${c("SKYHEM Takip", "SKYHEM Takip")}</b></a>
+            <a class="pn-marka" href=${NT.ui.panelSecimiAdresi()} aria-label=${c('Paneller', 'Panels')} title=${c('Paneller', 'Panels')}><span class="pn-marka-logo"><img src="uygulama/ortak/logo.svg" alt="SKYHEM" /></span><b>${c("SKYHEM Takip", "SKYHEM Takip")}</b></a>
             <nav class="pn-menu" aria-label=${c('Sayfalar', 'Pages')}>${SEKMELER.filter((s) => s.id !== 'ana').map((s, i) => html`<a key=${s.id} style=${{ '--i': i }} href=${'#/' + s.id} class=${(sekme.id === s.id ? 'aktif ' : '') + s.id} aria-current=${sekme.id === s.id ? 'page' : undefined}>
               ${s.id === 'profil' ? html`<${Avatar} ad=${b.kullanici} kucuk />` : html`<span class="ik"><${Ikon} ad=${s.ikon} boyut=${15} /></span>`}
               <span>${s.id === 'profil' ? (b.kullanici || '').split(' ')[0] || c(s.ad, s.en) : c(s.ad, s.en)}</span>${s.id === 'taleplerim' && acik > 0 && html`<i aria-label=${cm('{0} açık', '{0} open', acik)}>${acik}</i>`}</a>`)}</nav>
@@ -744,20 +860,27 @@
     const [suz, setSuz] = useState('hepsi');
     const talepler = P.bekleyenler(d);
     const bildirimler = P.yeniBildirimler(d);
-    const satirlar = [...talepler.map((t) => ({ t, tur: t.tur })), ...bildirimler.map((x) => ({ x, tur: x.tur === 'ramak' ? 'ramak' : 'oneri' }))]
+    /* 2.1: karara bağlanmış ama sahibinden cevaplanmamış mesaj gelmiş kayıtlar da burada durur. */
+    const mesajli = (x) => P.sahipMesajiBekliyor(d, x, b.kullanici);
+    const mesajTalep = P.talepler(d).filter((t) => t.durum !== 'bekliyor' && mesajli(t));
+    const mesajBildirim = P.bildirimler(d).filter((x) => x.durum !== 'yeni' && mesajli(x));
+    const satirlar = [...[...talepler, ...mesajTalep].map((t) => ({ t, tur: t.tur, mesaj: mesajli(t) })),
+      ...[...bildirimler, ...mesajBildirim].map((x) => ({ x, tur: x.tur === 'ramak' ? 'ramak' : 'oneri', mesaj: mesajli(x) }))]
       .sort((a, b2) => ((b2.t || b2.x)._olusturma - (a.t || a.x)._olusturma));
+    const MesajRozeti = ({ s }) => (s.mesaj ? html` <span class="rozet bilgi">${c('Yeni mesaj', 'New message')}</span>` : '');
     const sayi = (id) => satirlar.filter((s) => s.tur === id).length;
     const liste = satirlar.filter((s) => suz === 'hepsi' || s.tur === suz);
     return html`<${K.Selam} bant baslik=${c('Bekleyen onaylar', 'Pending approvals')} sag=${b.mod === 'demo' && html`<a class="d" href=${NT.c.adres('personel')}><${Ikon} ad="kisi" boyut=${15} />${c('Personel panelinde gör', 'See in staff panel')}</a>`}>
         ${satirlar.length ? cm('{0} talep karar, {1} bildirim okunmayı bekliyor.', '{0} requests need a decision, {1} reports are unread.', talepler.length, bildirimler.length) : c('Bekleyen bir şey yok.', 'Nothing pending.')}
+        ${mesajTalep.length + mesajBildirim.length ? cm(' {0} kayıtta cevap bekleyen mesaj var.', ' {0} records have messages awaiting a reply.', mesajTalep.length + mesajBildirim.length) : ''}
         ${!yonetici() && c(' Siz görüntüleyebilirsiniz; kararı Yönetici verir.', ' You can view; managers decide.')}<//>
       <${K.Cipler} secenekler=${[['hepsi', c('Tümü', 'All'), satirlar.length], ...P.TALEP_TURLERI.map((x) => [x.id, adi(x, 'kisa'), sayi(x.id)]), ['ramak', c('Ramak kala', 'Near miss'), sayi('ramak')], ['oneri', c('Öneri / şikâyet', 'Suggestion'), sayi('oneri')]].filter(([id, , n]) => id === 'hepsi' || n)} deger=${suz} degis=${setSuz} />
       <${K.Kart}>${liste.length ? html`<ul class="pn-onay-liste">${liste.map((s) => s.t ? html`<li key=${s.t.id} onClick=${() => K.ac(TalepDetay, { talep: s.t })}>
-          <${TurSimge} tur=${s.t.tur} /><${Avatar} ad=${s.t.sahip} kucuk /><span class="ne"><b>${s.t.sahip} · ${adi(P.talepTuru(s.t.tur), 'kisa')}${s.t.acil || s.t.durdu ? html` <span class="rozet yok">${c('Acil', 'Urgent')}</span>` : ''}</b>${s.t.tur === 'malzeme' ? html`<${MalzemeKalemleri} t=${s.t} />` : html`<small>${P.talepOzet(s.t)} · ${onceYaz(s.t._olusturma)}</small>`}</span>
-          <${KararDugmeleri} talep=${s.t} kompakt /></li>`
+          <${TurSimge} tur=${s.t.tur} /><${Avatar} ad=${s.t.sahip} kucuk /><span class="ne"><b>${s.t.sahip} · ${adi(P.talepTuru(s.t.tur), 'kisa')}${s.t.acil || s.t.durdu ? html` <span class="rozet yok">${c('Acil', 'Urgent')}</span>` : ''}<${MesajRozeti} s=${s} /></b>${s.t.tur === 'malzeme' ? html`<${MalzemeKalemleri} t=${s.t} />` : html`<small>${P.talepOzet(s.t)} · ${onceYaz(s.t._olusturma)}</small>`}</span>
+          ${s.t.durum === 'bekliyor' ? html`<${KararDugmeleri} talep=${s.t} kompakt />` : html`<${Rozet} durum=${s.t.durum} />`}</li>`
         : html`<li key=${s.x.id} class="pn-bildirim-satir" onClick=${() => K.ac(BildirimDetay, { bildirim: s.x })}>
           <${TurSimge} tur=${s.x.tur} bildirim />${s.x.isimsiz ? html`<span class="avatar kucuk-av pn-isimsiz-av" title=${c('İsimsiz', 'Anonymous')}>?</span>` : html`<${Avatar} ad=${s.x.sahip} kucuk />`}
-          <span class="ne"><b>${s.x.isimsiz ? c('İsimsiz', 'Anonymous') : s.x.sahip} · ${adi(P.bildirimTuru(s.x.tur), 'kisa')}</b><small>${s.x.metin} · ${onceYaz(s.x._olusturma)}</small></span>
+          <span class="ne"><b>${s.x.isimsiz ? c('İsimsiz', 'Anonymous') : s.x.sahip} · ${adi(P.bildirimTuru(s.x.tur), 'kisa')}<${MesajRozeti} s=${s} /></b><small>${s.x.metin} · ${onceYaz(s.x._olusturma)}</small></span>
           <button class="d kucuk-d" onClick=${(e) => { e.stopPropagation(); K.ac(BildirimDetay, { bildirim: s.x }); }}>${c('Aç', 'Open')}</button></li>`)}</ul>`
         : html`<${BosDurum} ikon="daire_tik" baslik=${c('Hepsi tamam', 'All clear')} aciklama=${c('Yeni talep ya da bildirim gelince burada görünür.', 'New requests and reports appear here.')} />`}<//>`;
   }
@@ -779,8 +902,12 @@
 
   function TumBildirimler() {
     const d = depo();
-    const liste = P.bildirimler(d);
+    const [suz, setSuz] = useState('acik');
+    const tum = P.bildirimler(d);
+    const sonuclandi = (x) => P.BILDIRIM_SONUC.includes(x.durum);
+    const liste = tum.filter((x) => suz === 'hepsi' || (suz === 'acik' ? !sonuclandi(x) : sonuclandi(x)));
     return html`<${K.Selam} bant baslik=${c('Bildirimler', 'Reports')}>${c('Ramak kala, öneri ve şikâyetler. İsimsiz olanlarda gönderenin kimliği sistemde hiç tutulmaz.', 'Near misses, suggestions and complaints. For anonymous ones the sender’s identity is never stored.')}<//>
+      <${K.Cipler} secenekler=${[['acik', c('Açık', 'Open'), tum.filter((x) => !sonuclandi(x)).length], ['sonuc', c('Sonuçlanan', 'Resolved'), tum.filter(sonuclandi).length], ['hepsi', c('Tümü', 'All'), tum.length]]} deger=${suz} degis=${setSuz} />
       <${K.Kart}>${liste.length ? html`<div class="tablo-kap"><table class="tablo"><thead><tr><th>${NT.dil.t("No")}</th><th>${c('Tür', 'Type')}</th><th>${c('Gönderen', 'From')}</th><th>${c('Metin', 'Text')}</th><th>${c('Tarih', 'Date')}</th><th>${c('Durum', 'Status')}</th></tr></thead><tbody>
         ${liste.map((x) => html`<tr class="tik" key=${x.id} onClick=${() => K.ac(BildirimDetay, { bildirim: x })}><td><span class="etiket-kod">${x.no}</span></td><td>${adi(P.bildirimTuru(x.tur), 'kisa')}</td>
           <td>${x.isimsiz ? html`<span class="rozet mor">${c('İsimsiz', 'Anonymous')}</span>` : x.sahip}</td><td class="kucuk">${x.metin}</td><td class="kucuk">${tarihYaz(x.tarih)}</td><td><${Rozet} durum=${x.durum} tablo=${P.BILDIRIM_DURUM} /></td></tr>`)}</tbody></table></div>`
@@ -802,11 +929,25 @@
     const d = depo();
     const benim = P.benimTaleplerim(d, b.kullanici);
     return html`<${K.Selam} baslik=${c('Taleplerim', 'My requests')} sag=${html`<button class="d ana-d" onClick=${() => K.ac(IzinFormu)}><${Ikon} ad="takvim" />${c('İzin talebi', 'Leave request')}</button>
-        <button class="d" onClick=${() => K.ac(MalzemeFormu)}><${Ikon} ad="kutu" />${c('Malzeme isteği', 'Material request')}</button>`}>
+        <button class="d" onClick=${() => K.ac(MalzemeFormu)}><${Ikon} ad="kutu" />${c('Malzeme isteği', 'Material request')}</button>
+        <button class="d" onClick=${() => K.ac(GenelTalepFormu)}><${Ikon} ad="liste" />${c('Genel talep', 'Other request')}</button>`}>
         ${kendiKaydi() ? c('Talepleriniz onaya düşmeden doğrudan kayda işlenir.', 'Your requests are recorded directly, without approval.')
           : c('İzin ve malzeme taleplerinizi buradan verin; kararı Farukcan Bey verir.', 'Submit your leave and material requests here; Farukcan Bey decides.')}<//>
       <${K.Kart}><div class="kart-ic">${benim.length ? html`<ul class="pn-liste">${benim.map((t) => html`<${TalepSatiri} key=${t.id} t=${t} />`)}</ul>`
         : html`<${BosDurum} ikon="liste" baslik=${c('Henüz talebiniz yok', 'No requests yet')} />`}</div><//>`;
+  }
+
+  /* Yönetim › Bildirdiklerim (2.1): onay yetkisi olmayan yönetim hesabı yalnız kendi bildirimlerini görür. */
+  function YonetimBildirimlerim() {
+    const d = depo();
+    const benim = benimBildirimlerim(d);
+    return html`<${K.Selam} baslik=${c('Bildirdiklerim', 'My reports')} sag=${html`<button class="d ana-d" onClick=${() => K.ac(BildirimFormu, { ramak: true })}><${Ikon} ad="uyari" />${c('Ramak kala bildir', 'Report a near miss')}</button>
+        <button class="d" onClick=${() => K.ac(BildirimFormu, {})}><${Ikon} ad="bilgi" />${c('Öneri / şikâyet yaz', 'Write a suggestion / complaint')}</button>`}>
+        ${c('Bildirimlerinizi onay yetkilisi görür ve cevaplar.', 'The approver reads and answers your reports.')}<//>
+      <${K.Kart}><div class="kart-ic">${benim.length ? html`<ul class="pn-liste">${benim.map((x) => html`<li key=${x.id} class="pn-satir" onClick=${() => K.ac(BildirimDetay, { bildirim: x })}>
+          <${TurSimge} tur=${x.tur} bildirim /><span class="ne"><b>${adi(P.bildirimTuru(x.tur), 'kisa')} · ${x.metin}</b><small>${x.no} · ${onceYaz(x._olusturma)}</small></span>
+          <span class="pn-kayit-rozetleri"><${Rozet} durum=${x.durum} tablo=${P.BILDIRIM_DURUM} /></span></li>`)}</ul>`
+        : html`<${BosDurum} ikon="uyari" baslik=${c('Henüz bildiriminiz yok', 'No reports yet')} />`}</div><//>`;
   }
 
   /* ---------------- Başlat ---------------- */
@@ -820,20 +961,22 @@
   void Hazirlaniyor; // canlıya geçildi (2026-11-18, 2. aşama); hesapsız açılışta giriş ekranı gelir
   if (YONETIM) {
     b.modul.ad = 'Personel talepleri'; // yönetim panelinin modülü; personel tarafı ayrı paneldir
-    /* Talepler kişisel olabilir: sistem mimarı (Kamil) başkasının talebini görmez (sekreter kararı 2026-11-18; sunucu da vermez).
-       Ona yalnız bildirimler (ramak kala, öneri/şikâyet) ve ayarlar kalır; kendi taleplerini personel panelinden verir. */
-    const h = NT.c.hesap();
-    const talepGizli = !DEMO && !!h && !h.onay && h.rol !== 'yonetici';
+    /* 2.1 (kullanıcı önerisi): talep ve bildirimleri yalnız onay yetkilisi (Farukcan Bey) görür, cevaplar, siler. Öteki yönetim hesapları ve
+       sistem mimarı yalnız kendi taleplerini ve bildirimlerini görür (sunucu da yalnız bunları verir: surum-2-1-talep-oneri.sql). */
+    // Sekmeler bağlantı kurulmadan seçilir: canlıda oturumdaki hesap, sunumda adres (?kullanici=, varsayılan Farukcan Bey).
+    const onayli = DEMO ? ['kamil', 'farukcan'].includes(NT.c.kucuk(String(url.get('kullanici') || 'Farukcan Bey').trim().split(/\s+/)[0]))
+      : !!NT.c.hesap()?.onay;
     K.calistir({
       sekmeler: [
-        { id: 'onaylar', ad: talepGizli ? 'Yeni bildirimler' : 'Bekleyen onaylar', ikon: 'saat', sayac: (d) => P.dikkatSayisi(d) },
+        { id: 'onaylar', ad: 'Bekleyen onaylar', ikon: 'saat', sayac: (d) => P.dikkatSayisi(d, b.kullanici) },
         { id: 'talepler', ad: 'Talepler', ikon: 'liste' },
         { id: 'bildirimler', ad: 'Bildirimler', ikon: 'uyari' },
         { id: 'izin', ad: 'İzin durumu', ikon: 'takvim' },
         { id: 'taleplerim', ad: 'Taleplerim', ikon: 'kisi', sayac: (d) => P.benimTaleplerim(d, b.kullanici).filter((t) => t.durum === 'bekliyor').length },
+        { id: 'bildirimlerim', ad: 'Bildirdiklerim', ikon: 'bilgi' },
         { id: 'ayarlar', ad: 'Ayarlar', ikon: 'ayar' },
-      ].filter((s) => !talepGizli || !['talepler', 'izin', 'taleplerim'].includes(s.id)),
-      sayfalar: { onaylar: Onaylar, talepler: TumTalepler, bildirimler: TumBildirimler, izin: IzinDurumu, taleplerim: YonetimTaleplerim, ayarlar: () => html`<${K.AyarlarSayfasi} />` },
+      ].filter((s) => (onayli ? s.id !== 'bildirimlerim' : ['taleplerim', 'bildirimlerim', 'ayarlar'].includes(s.id))),
+      sayfalar: { onaylar: Onaylar, talepler: TumTalepler, bildirimler: TumBildirimler, izin: IzinDurumu, taleplerim: YonetimTaleplerim, bildirimlerim: YonetimBildirimlerim, ayarlar: () => html`<${K.AyarlarSayfasi} />` },
     });
     return;
   }
