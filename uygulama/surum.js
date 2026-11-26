@@ -1,5 +1,5 @@
 window.NT_SURUM = {
-  "surum": 24,
+  "surum": 25,
   "sayfalar": {
     "portal": {
       "baslik": "SKYHEM Takip",
@@ -74,9 +74,9 @@ window.NT_SURUM = {
     "personel": {
       "baslik": "Personel · SKYHEM",
       "modul": { "sunumKapali": true, "id": "personel" },
-      "css": ["uygulama/ortak/stil.css", "uygulama/ortak/tezgah.css", "uygulama/personel/personel.css"],
+      "css": ["uygulama/ortak/stil.css", "uygulama/ortak/tezgah.css", "uygulama/personel/personel.css", "uygulama/personel/islem.css", "uygulama/personel/izin.css"],
       "js": ["uygulama/ortak/preact-htm.js", "uygulama/ortak/cekirdek.js", "uygulama/ortak/dil.js", "uygulama/ortak/xlsx.js", "uygulama/ortak/depo.js", "uygulama/ortak/bulut.js", "uygulama/ortak/baglanti.js", "uygulama/ortak/bilesenler.js", "uygulama/ortak/kabuk.js",
-        "uygulama/ortak/tatiller.js", "uygulama/yemek/hesap.js", "uygulama/yemek/demo.js", "uygulama/yoklama/hesap.js", "uygulama/personel/hesap.js", "uygulama/personel/demo.js", "uygulama/uretim/stok-hesap.js", "uygulama/uretim/stok-akisi.js", "uygulama/personel/arayuz.js"]
+        "uygulama/ortak/tatiller.js", "uygulama/yemek/hesap.js", "uygulama/yemek/demo.js", "uygulama/yoklama/hesap.js", "uygulama/personel/hesap.js", "uygulama/personel/izin-sablon.js", "uygulama/personel/izin.js", "uygulama/personel/demo.js", "uygulama/uretim/stok-hesap.js", "uygulama/uretim/stok-akisi.js", "uygulama/personel/islem.js", "uygulama/personel/arayuz.js"]
     }
   }
 };

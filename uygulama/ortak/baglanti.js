@@ -56,7 +56,7 @@
   const onbellekAdi = (m) => 'bulut-olaylar' + m.ek;
   function hesapKapsami() {
     const h = NT.oturum.kim();
-    return h ? JSON.stringify([h.kullanici || h.ad, h.rol, h.mimar, h.onay]) : '';
+    return h ? JSON.stringify([h.kullanici || h.ad, h.rol, h.mimar, h.onay, h.yetki || {}]) : '';
   }
   const ilkKapsam = hesapKapsami();
   window.addEventListener('storage', (e) => {
@@ -78,7 +78,8 @@
   /* Bir modülün bulut deposunu kurar (karşılama ekranı özet için salt okunur olarak da kullanır). */
   function depoOlustur(id, kod, kullanici) {
     const m = { id, ...MODULLER[id] };
-    const sinirliYemek = id === 'yemek' && NT.c.personelRolu();
+    // Yemek personel düzeyinde (personel rolü ya da kişiye özel yetki): sunucu yalnız menüyü verir, öğün işlevlerle yazılır.
+    const sinirliYemek = id === 'yemek' && NT.c.personelDuzeyi('yemek');
     const kapsam = hesapKapsami();
     const onbellek = onbellekAdi(m) + ':' + kapsam;
     const eski = anahtar('bekleyen' + m.ek);
@@ -100,7 +101,7 @@
       cihaz,
       kullanici: kullanici || 'İsimsiz',
       tablo: m.tablo,
-      okumaTablosu: id === 'numune' && NT.c.personelRolu() ? 'numune_personel_olaylari' : m.tablo,
+      okumaTablosu: id === 'numune' && NT.c.sunucudaPersonel() ? 'numune_personel_olaylari' : m.tablo,
       bekleyen: sinirliYemek ? [] : bekleyen,
       bekleyenKaydet: sinirliYemek ? undefined : (l) => (l.length ? ls.yaz(bAnahtar, JSON.stringify(l)) : ls.sil(bAnahtar)),
       kilit: navigator.locks ? (fn) => navigator.locks.request('nt-yaz-' + cihaz + m.ek, fn) : undefined,

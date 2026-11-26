@@ -82,12 +82,15 @@
   const oturum = {
     kullaniciAdi,
     var: () => !!oturumOku(),
-    /* Hesap bilgisi: { ad, rol: personel|yonetici, mimar, onay, kullanici, sifreBelirlendi } */
+    /* Hesap bilgisi: { ad, rol: personel|yonetici, mimar, onay, kullanici, yetki, sifreBelirlendi }. Ekranlar için etkin hesaptır:
+       cihaz görünümü personel ise personel gibi (ortak/cekirdek.js › etkinHesap; sunucudaki yetki değişmez). */
     kim() {
       const o = oturumOku();
       if (!o || !o.user) return null;
       const a = o.user.app_metadata || {};
-      return { ad: a.ad || '', rol: a.rol || '', mimar: !!a.mimar, onay: !!a.onay, kullanici: a.kullanici || '', sifreBelirlendi: !!(o.user.user_metadata || {}).sifre_belirlendi };
+      const h = NT.c.etkinHesap({ ad: a.ad || '', rol: a.rol || '', mimar: !!a.mimar, onay: !!a.onay, kullanici: a.kullanici || '',
+        yetki: a.yetki && typeof a.yetki === 'object' ? a.yetki : {} });
+      return { ...h, sifreBelirlendi: !!(o.user.user_metadata || {}).sifre_belirlendi };
     },
     async girisYap(adSoyad, sifre) {
       const ka = kullaniciAdi(adSoyad);
@@ -381,7 +384,7 @@
       if (this.ekOnbellek.has(ad)) return this.ekOnbellek.get(ad);
       const sorgu = '?dosya=eq.' + encodeURIComponent(ad) + '&select=ad,tur,veri';
       let [r] = await istek(this.kod, 'ekler' + sorgu, { sure: 120000 });
-      if (!r && NT.c.personelRolu()) [r] = await istek(this.kod, 'numune_personel_fotograflari' + sorgu, { sure: 120000 });
+      if (!r && NT.c.sunucudaPersonel()) [r] = await istek(this.kod, 'numune_personel_fotograflari' + sorgu, { sure: 120000 });
       if (!r) throw hataYap('Ek dosya sunucuda bulunamadı.', 'NotFoundError');
       const ikili = atob(r.veri);
       const bayt = new Uint8Array(ikili.length);
@@ -421,5 +424,8 @@
   const surumNotlari = async (surum, kod) => (
     await istek(kod, 'uygulama_surum?select=notlar&surum=eq.' + encodeURIComponent(surum), { sure: 7000 })
   )[0]?.notlar || '';
-  NT.bulut = { kodDogrula, SUNUCU, uygulamaOnerisiYaz, uygulamaOnerileriniOku, uygulamaOnerisiKarar, uygulamaOnerisiSil, surumOkunduMu, surumOkunduYaz, surumNotlari };
+  /* İşlem defteri hiçbir cihaz önbelleğine yazılmaz; yetki her okumada sunucuda denetlenir. */
+  const islemKayitlariniOku = (sorgu) => istek('', 'islem_kaydi?' + sorgu);
+  const izinTalebiDuzenle = (anahtar,bilgiler) => istek('', 'rpc/izin_talebi_duzenle', { method:'POST', govde:{anahtar,bilgiler} });
+  NT.bulut = { kodDogrula, SUNUCU, uygulamaOnerisiYaz, uygulamaOnerileriniOku, uygulamaOnerisiKarar, uygulamaOnerisiSil, surumOkunduMu, surumOkunduYaz, surumNotlari, islemKayitlariniOku, izinTalebiDuzenle };
 })();

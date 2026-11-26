@@ -40,7 +40,8 @@
       kim(ad);
       await kaydet([{ c: 'mesaj', k: uid(), v: { kayit, koleksiyon, metin, kim: ad, isimsiz: false, tarih: g(gun) } }], g(gun));
     };
-    const izin = (izinTur, bas, bit, aciklama) => ({ tur: 'izin', izinTur, bas, bit, gun: P.gunSay(bas, bit, izinTur), aciklama, rapor: [] });
+    const izin = (izinTur, bas, bit, aciklama) => ({ tur: 'izin', izinTur, bas, bit, gun: P.gunSay(bas, bit, izinTur), aciklama: aciklama || 'Örnek raporlu izin', rapor: [], bolum: 'Örnek üretim', pozisyon: 'Örnek operatör', isbasi: isGunuSonrasi(bit) });
+    function isGunuSonrasi(t) { do { t=P.gunEkle(t,1); } while (!NT.tatil.isGunu(t)); return t; }
 
     /* Ahmet Kaya (telefon görünümündeki kişi): bir onaylı, bir bekleyen izin; onaylı ve bekleyen malzeme. */
     await talep('Ahmet Kaya', -35, izin('yillik', g(-30), g(-26), 'Memleket ziyareti'), { kim: 'Farukcan Bey', durum: 'onaylandi' });

@@ -1,0 +1,13 @@
+#fr034-baski { display:none; width:194mm; color:#000; font-family:Arial,sans-serif; position:relative; }
+#fr034-baski.fr034-olc { display:block; position:fixed; left:-10000px; top:0; }
+.fr034 { width:194mm; table-layout:fixed; border-collapse:collapse; line-height:1.15; zoom:var(--fr034-olcek,1); margin:0 auto; }
+.fr034 td { box-sizing:border-box; white-space:normal; }
+.fr034 img { width:100%; height:16mm; object-fit:contain; display:block; }
+.fr034 .nusha { float:right; font-size:7pt; font-weight:normal; }
+@media print {
+  @page { size:A4 portrait; margin:8mm; }
+  body:has(#fr034-baski:not(:empty)) { background:white !important; margin:0 !important; padding:0 !important; }
+  body:has(#fr034-baski:not(:empty)) > :not(#fr034-baski) { display:none !important; }
+  #fr034-baski:not(:empty) { display:block !important; width:194mm; margin:0; color:#000; font-family:Arial,sans-serif; }
+  .fr034 { break-inside:avoid; print-color-adjust:exact; -webkit-print-color-adjust:exact; }
+}

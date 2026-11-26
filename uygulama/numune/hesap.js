@@ -405,7 +405,7 @@
       const hata = (tr, en) => { throw new Error(NT.dil.t(tr, en)); };
       const yaz = (v) => [{ c: 'isemri', k: id, v }];
       if (islem === 'ac') {
-        if (!emirAcabilir(d.kullanici)) hata('İş emrini yalnız Kamil ve Farukcan açabilir.', 'Only Kamil and Farukcan can create work orders.');
+        if (!emirAcabilir(d.kullanici)) hata('İş emrini yalnız Kamil, Farukcan Bey ve Baturhan Bey açabilir.', 'Only Kamil, Farukcan Bey and Baturhan Bey can create work orders.');
         if (e) return [];
         const satirlar = (veri.kalemler?.length ? veri.kalemler : [veri])
           .map((x) => ({ tur: x.tur || veri.tur, urun: x.urun, parti: String(x.parti || '').trim(), ambalaj: x.ambalaj, adet: x.adet }));

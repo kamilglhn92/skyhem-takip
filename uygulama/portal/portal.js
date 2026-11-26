@@ -68,7 +68,13 @@
 
   /* ozel: yalnız yetkililerin (Kamil, Farukcan) gördüğü sistem; diğerlerinde kartı, özeti ve uyarıları hiç yüklenmez. */
   // Sunum modunda yalnız örnek içerik vardır; yeni modülün görseli de incelenebilir.
-  const gorunen = () => MODULLER.filter((m) => !m.ozel || K.yetkili() || demo);
+  /* Kişiye özel yetki (2.2): "yok" olan modülün kartı hiç görünmez; "personel" olan kart personel görünümünü açar ve yönetim
+     özeti yerine sabit bir not gösterir (sunucu da bu hesaba yalnız personel düzeyinde veri verir). */
+  const kisiyeGore = (m) => (NT.c.modulYetki(m.id) !== 'personel' ? m : {
+    ...m, adres: () => NT.c.adres(m.id) + '&gorunum=personel', dikkat: () => [],
+    ozet: () => [cevir('Personel görünümü: günün menüsü ve kendi öğününüz', 'Staff view: today’s menu and your own meals')],
+  });
+  const gorunen = () => MODULLER.filter((m) => (!m.ozel || K.yetkili() || demo) && (demo || NT.c.modulYetki(m.id) !== 'yok')).map((m) => (demo ? m : kisiyeGore(m)));
 
   /* Sunum modunda şerit nasıl göründüğü anlaşılsın diye örnek uyarılar (gerçek veri değildir). */
   function demoDikkat() {

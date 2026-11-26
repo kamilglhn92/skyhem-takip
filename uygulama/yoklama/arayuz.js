@@ -218,14 +218,23 @@
     const ilkGun = new Date(gunler[0] + 'T12:00:00').getDay();
     const bosluk = (ilkGun + 6) % 7;
     const pazartesi = gunEkle(gunler[0], -bosluk);
+    /* Mobil göstergeler (Kamil'in önerisi, 2.2): ayın fazla mesaisi, izinli günler (yıllık + mazeret), toplam çalışma günü. */
+    const kutular = [
+      ['mesai', cevir('Fazla mesai'), Y.saatYaz(x.mesaiSaat + x.tatilSaat), cevir('sa')],
+      ['izin', cevir('İzinli gün'), Y.saatYaz(x.yillik + x.izin), cevir('gün')],
+      ['calisma', cevir('Çalışma günü'), Y.saatYaz(x.calisti + x.tatilGun), cevir('gün')],
+    ];
+    const kullanilan = new Set(gunler.map((t) => x.gunler[t]).filter((g) => g.yok || g.tatil).map((g) => g.tatil ? 'tatil' : g.tur));
     return html`<div class="yk-kisisel-mobil">
+      <div class="yk-kpi">${kutular.map(([id, ad, deger, birim]) => html`<div class=${'yk-kpi-' + id}><small>${ad}</small><b>${deger}<span>${birim}</span></b></div>`)}</div>
       <div class="yk-takvim" role="group" aria-label=${Y.ayAdi(gunler[0].slice(0, 7))}>
         ${Array.from({ length: 7 }, (_, i) => html`<span class="yk-takvim-hafta">${Y.gunKisa(gunEkle(pazartesi, i))}</span>`)}
         ${Array.from({ length: bosluk }, () => html`<span aria-hidden="true"></span>`)}
         ${gunler.map((t) => {
           const g = x.gunler[t];
           const sinif = g.disarda ? 'disarda' : g.yok ? 'yok ' + Y.tur(g.tur).renk : g.saat || g.tatil ? 'mesai' : g.kapali ? 'kapali' : '';
-          const isaret = g.saat ? `+${Y.saatYaz(g.saat)}` : g.tatil ? '✓' : g.yok ? '●' : T.tatil(t) ? '◆' : '';
+          // Durum harfi masaüstü çizelgedeki kodla aynı (S raporlu, Yİ yıllık izin, İ izinli, G gelmedi, Ç tatilde çalıştı).
+          const isaret = g.tatil ? 'Ç' : g.saat ? `+${Y.saatYaz(g.saat)}` : g.yok ? g.kod : T.tatil(t) ? 'RT' : '';
           return html`<button type="button" key=${t} data-tarih=${t} class=${'yk-takvim-gun ' + sinif}
             aria-current=${t === bugununTarihi ? 'date' : undefined}
             aria-label=${tarihYaz(t) + ' · ' + durumYazi(g, t)}
@@ -234,10 +243,7 @@
           </button>`;
         })}
       </div>
-      <div class="yk-takvim-ozet">
-        <span>${cevir('Çalıştığı gün')} <b>${Y.saatYaz(x.calisti + x.tatilGun)}</b></span>
-        <span>${cevir('Toplam mesai')} <b>${Y.saatYaz(x.mesaiSaat + x.tatilSaat)} ${cevir('sa')}</b></span>
-      </div>
+      ${kullanilan.size > 0 && html`<div class="yk-takvim-ozet">${Y.TURLER.filter((t) => kullanilan.has(t.id)).map((t) => html`<span><b class=${'yk-harf ' + t.renk}>${t.kod}</b>${cevir(t.ad)}</span>`)}</div>`}
       <details class="yk-takvim-dokum"><summary>${cevir('Özet (İK karşılaştırması)')}</summary><${OzetTablo} ozet=${[x]} tam /></details>
     </div>`;
   }

@@ -120,21 +120,49 @@
 
   /* Kişisel hesap bilgisi (oturum bu tarayıcıda nt.oturum'da; sayfa açılır açılmaz okunabilir). Yetkiyi asıl sunucu (RLS) uygular;
      burası yalnız doğru ekranı açmak içindir. Sunum modunda hesap yok sayılır. */
-  function hesap() {
+  /* app_metadata → hesap. yetki (2.2): rolün verdiğini modül modül değiştirir { modül: 'tam' | 'personel' | 'yok' }
+     (sunucu kuralı araclar/supabase/surum-2-2-modul-yetki.sql). */
+  const hesapYap = (a) => (a && a.rol ? { ad: a.ad || '', rol: a.rol, mimar: !!a.mimar, onay: !!a.onay, kullanici: a.kullanici || '',
+    yetki: a.yetki && typeof a.yetki === 'object' ? a.yetki : {} } : null);
+  /* Cihaz görünümü (2.2, SÜRÜM 2.2 NOTLARI 2. madde): yönetim yetkili bir hesap bu cihazda programı personel gibi kullanabilir
+     (Kamil'in telefonu). Yalnız bu cihazda tutulur, sunucudaki yetki değişmez; ekranlar personel hesabındaki gibi açılır. */
+  const CIHAZ_GORUNUMU = 'nt.cihazGorunumu';
+  const cihazPersonel = () => { try { return localStorage.getItem(CIHAZ_GORUNUMU) === 'personel'; } catch { return false; } };
+  const salPersonel = (h) => !!h && h.rol === 'personel' && !h.mimar;
+  /* Cihaz görünümü seçilebilen hesap: yalnız personel olmayan (yönetim kadrosu, onay yetkilisi, sistem mimarı). */
+  const gorunumSecilebilir = (h = gercekHesap()) => !!h && !salPersonel(h);
+  function etkinHesap(h) {
+    if (!h || !cihazPersonel() || !gorunumSecilebilir(h)) return h;
+    return { ...h, rol: 'personel', mimar: false, onay: false, yetki: {}, cihazPersonel: true };
+  }
+  function cihazGorunumuAyarla(personel) {
+    try { if (personel) localStorage.setItem(CIHAZ_GORUNUMU, 'personel'); else localStorage.removeItem(CIHAZ_GORUNUMU); } catch { /* yoksay */ }
+  }
+  function gercekHesap() {
     if (typeof location !== 'undefined' && new URLSearchParams(location.search).has('demo')) return null;
     try {
       const o = JSON.parse(localStorage.getItem('nt.oturum') || 'null');
-      const a = (o && o.user && o.user.app_metadata) || null;
-      return a && a.rol ? { ad: a.ad || '', rol: a.rol, mimar: !!a.mimar, onay: !!a.onay, kullanici: a.kullanici || '' } : null;
+      return hesapYap((o && o.user && o.user.app_metadata) || null);
     } catch { return null; }
   }
+  /* Ekranları belirleyen hesap: cihaz görünümü personel ise personel gibi. */
+  const hesap = () => etkinHesap(gercekHesap());
+  /* Modülün kişiye özel yetkisi ('' = rolün verdiği). */
+  const modulYetki = (modul) => { const h = hesap(); return (h && h.yetki && h.yetki[modul]) || ''; };
   /* Personel rolü (mimar değilse): yalnız Personel ve Üretim panelleri; Numune, Yemek, Yoklama personel görünümünde açılır. */
-  const personelRolu = () => { const h = hesap(); return !!h && h.rol === 'personel' && !h.mimar; };
+  const personelRolu = () => salPersonel(hesap());
+  /* Sunucunun personel saydığı hesap (cihaz görünümü hesaba katılmaz). Sunucuda yalnız personele veri döndüren görünümler
+     (numune_personel_olaylari, numune_personel_fotograflari) buna göre seçilir. */
+  const sunucudaPersonel = () => salPersonel(gercekHesap());
+  /* Modül personel düzeyinde mi: personel rolü ya da modülü kişiye özel olarak "personel" / "yok" olan hesap. */
+  const personelDuzeyi = (modul) => personelRolu() || ['personel', 'yok'].includes(modulYetki(modul));
   function personelGorunumu() {
     const q = new URLSearchParams(location.search);
     if (q.has('demo')) return q.get('gorunum') === 'personel' || /^(ahmet|ali|hasan|mehmet)(\s|$)/i.test((q.get('kullanici') || '').trim());
-    return q.get('gorunum') === 'personel' || personelRolu();
+    const modul = (typeof window !== 'undefined' && window.NT_MODUL && window.NT_MODUL.id) || q.get('modul') || '';
+    return q.get('gorunum') === 'personel' || personelRolu() || (!!modul && modulYetki(modul) === 'personel');
   }
 
-  NT.c = { hesap, personelRolu, personelGorunumu, sunumKapali, surumYaz, adres, uid, bugun, gunEkle, gunFarki, tarihYaz, zamanYaz, onceYaz, kucuk, trSirala, ara, sayi, adetYaz, basHarfler, csv, indir, AYLAR };
+  NT.c = { hesap, gercekHesap, etkinHesap, hesapYap, modulYetki, personelRolu, sunucudaPersonel, personelDuzeyi, personelGorunumu, cihazPersonel, cihazGorunumuAyarla, gorunumSecilebilir,
+    sunumKapali, surumYaz, adres, uid, bugun, gunEkle, gunFarki, tarihYaz, zamanYaz, onceYaz, kucuk, trSirala, ara, sayi, adetYaz, basHarfler, csv, indir, AYLAR };
 })(typeof window !== 'undefined' ? window : globalThis);

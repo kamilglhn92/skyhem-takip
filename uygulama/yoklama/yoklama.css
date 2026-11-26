@@ -82,7 +82,21 @@
   .yk-takvim-gun.yok.mor { background: var(--mor-z); color: var(--mor); }
   .yk-takvim-gun.yok.kritik { background: var(--kritik-z); color: var(--kritik); }
   .yk-takvim-ozet { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; color: var(--ikincil); font-size: 12px; }
-  .yk-takvim-ozet b { margin-left: 3px; color: var(--murekkep); }
+  .yk-takvim-ozet span { display: inline-flex; align-items: center; gap: 5px; }
+  /* Durum harfleri açıklaması: takvimdeki renkle aynı */
+  .yk-harf { display: inline-grid; place-items: center; min-width: 22px; height: 18px; padding: 0 4px; border-radius: 5px; font-size: 10px; font-weight: 700; background: var(--yok-z); color: var(--yok); }
+  .yk-harf.bilgi { background: var(--bilgi-z); color: var(--bilgi); }
+  .yk-harf.mor { background: var(--mor-z); color: var(--mor); }
+  .yk-harf.kritik { background: var(--kritik-z); color: var(--kritik); }
+  .yk-harf.iyi { background: var(--iyi-z); color: var(--iyi); }
+  /* Takvimin üstündeki üç gösterge (2.2) */
+  .yk-kpi { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 10px; }
+  .yk-kpi > div { display: grid; gap: 4px; min-width: 0; padding: 9px 10px; border: 1px solid var(--cizgi); border-radius: 12px; background: var(--yuzey); border-top: 3px solid var(--ana); }
+  .yk-kpi small { color: var(--ikincil); font-size: 11px; line-height: 1.2; }
+  .yk-kpi b { font-size: 22px; line-height: 1; font-variant-numeric: tabular-nums; }
+  .yk-kpi b span { margin-left: 3px; color: var(--ikincil); font-size: 11px; font-weight: 600; }
+  .yk-kpi .yk-kpi-mesai { border-top-color: var(--iyi); }
+  .yk-kpi .yk-kpi-izin { border-top-color: var(--bilgi); }
   .yk-takvim-dokum { margin-top: 12px; }
   .yk-takvim-dokum summary { color: var(--ana-koyu); cursor: pointer; font-size: 13px; }
 }

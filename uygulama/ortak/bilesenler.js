@@ -397,7 +397,7 @@
           <p class="op-panel">${oneriPanelAdi(panel)}</p>
           <label for="op-metin">${cevir('SKYHEM Takip’te neyi iyileştirebiliriz?', 'What could we improve in SKYHEM Takip?')}</label>
           <textarea id="op-metin" ref=${girdi} class="girdi" rows="4" maxlength="1500" value=${metin} onInput=${(e) => setMetin(e.target.value)} readonly=${mesgul} aria-describedby="op-bilgi"></textarea>
-          <small id="op-bilgi" class="soluk">${cevir('Önerin adınla birlikte sistem mimarına (Kamil) ve Farukcan Bey’e gider. Kararı Önerilerim sekmesinden izlersin.', 'Your suggestion goes to the system architect (Kamil) and Farukcan Bey with your name. Follow the decision under My suggestions.')}</small>
+          <small id="op-bilgi" class="soluk">${cevir('Önerin adınla birlikte sistem mimarına (Kamil), Farukcan Bey’e ve Baturhan Bey’e gider. Kararı Önerilerim sekmesinden izlersin.', 'Your suggestion goes to the system architect (Kamil), Farukcan Bey and Baturhan Bey with your name. Follow the decision under My suggestions.')}</small>
           ${yonetici && html`<small class="soluk op-duyuru-notu">${cevir('Bu kutu yalnız program hakkındaki öneriler içindir. Personele duyuru için Yönetim panelindeki “Yeni duyuru” düğmesini kullanın.', 'This box is only for suggestions about the app. To post a notice to staff, use “New announcement” on the Management panel.')}</small>`}
           ${hata && html`<p role="alert" class="op-hata">${hata}</p>`}
         </form>`}

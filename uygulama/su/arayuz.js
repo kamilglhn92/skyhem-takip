@@ -218,7 +218,7 @@
         <${Alan} etiket=${cevir("Geliş tarihi")} sinif="s4" ipucu=${cevir("Fatura dönemi bu tarihin ayıdır")} hata=${denendi && !f.tarih && 'Tarih seçin'}><input class="girdi" type="date" value=${f.tarih} onInput=${(e) => s('tarih')(e.target.value)} /><//>
         <${Alan} etiket=${cevir("Not")} sinif="s8"><input class="girdi" value=${f.notlar} onInput=${(e) => s('notlar')(e.target.value)} placeholder=${cevir("Örn: Kalan 5 koli Salı gelecek")} /><//>
         <${Alan} etiket=${cevir("Teslim alan")} sinif="s4" hata=${denendi && kisiEksik && 'Kişiyi seçin'}><${KisiSec} etiket=${cevir("Teslim alan")} deger=${f.kisi} degis=${s('kisi')} liste=${NT.ui.kisiListesi([...d.kayitlar('siparis'), ...d.kayitlar('teslim'), ...d.kayitlar('fatura'), ...d.kayitlar('fiyat')].map((r) => r.kisi))} /><//>
-        <div class="s8"><${BelgeKutusu} foto baslik=${cevir("Su fişi")} ekler=${f.fisBelge} degis=${s('fisBelge')} ipucu=${cevir("Su fişinin fotoğrafı")} /></div>
+        <div class="s8"><${BelgeKutusu} foto kamera baslik=${cevir("Su fişi")} ekler=${f.fisBelge} degis=${s('fisBelge')} ipucu=${cevir("Su fişinin fotoğrafı")} /></div>
         ${!kayit && eksik.length > 0 && !bos && html`<div class="s12 uyari-kutu kritik"><${Ikon} ad="uyari" /><span>
           ${cevir("Eksik geldi:")} <b>${eksik.map((e) => `${e.n} ${cevir(e.u.birim)}`).join(' + ')}</b> ${cevir("bekleniyor olarak kalacak.")}
           <label style="display:flex;gap:8px;align-items:center;margin-top:6px;cursor:pointer"><input type="checkbox" checked=${kapatSec} onChange=${(e) => setKapatSec(e.target.checked)} />${cevir("Kalanı gelmeyecek — siparişi kapat")}</label></span></div>`}
@@ -376,11 +376,7 @@
           <//>
         </div>
         <div class="tz-sutun">
-          <${K.Kart} baslik=${cevir("Güncel fiyat")} sag=${html`<a href="#/fiyatlar" style="color:var(--ana)">${cevir("Fiyatlar →")}</a>`}>
-            ${fiyat ? html`<div class="su-fiyat">${S.URUNLER.map((u) => html`<div><${Cizim} tur=${u.id} boyut=${0.8} /><span>${cevir(u.ad)}<small>${cevir(u.birim)} ${cevir("başına")}</small></span><b>${tl(sayi(fiyat[u.id]))}</b></div>`)}</div>
-              <p class="soluk kucuk" style="margin:10px 0 0">${tarihYaz(fiyat.tarih)} ${cevir("itibarıyla")}${sayi(fiyat.kdv) ? NT.dil.m(" · KDV %{0}", fiyat.kdv) : cevir(" · KDV dahil")}${fiyat.aciklama ? ' · ' + fiyat.aciklama : ''}</p>`
-              : html`<p class="soluk" style="margin:0">${cevir("Fiyat girilmemiş.")} <a href="#/fiyatlar">${cevir("Fiyat ekleyin →")}</a></p>`}
-          <//>
+          <${GuncelFiyat} fiyat=${fiyat} baglanti />
           <${K.Kart} baslik=${cevir("Fatura kontrolü")} sag=${farkli.length > 0 && html`<span class="rozet yok">${farkli.length} ${cevir("ayda fark")}</span>`}>
             ${kontrol.length ? html`<div class="su-kontrol">${kontrol.map((x) => html`<button onClick=${() => faturaAc(x.ay)}><span>${S.ayAdi(x.ay)}<small>${tl(x.toplam)}${x.faturaVar ? NT.dil.m(" · fatura {0}", tl(sayi(x.fatura.tutar))) : ''}</small></span><${KontrolRozeti} x=${x} buAy=${bgAy} /></button>`)}</div>`
               : html`<p class="soluk" style="margin:0">${cevir("Henüz teslimat yok.")}</p>`}
@@ -463,13 +459,26 @@
               <td class="sag sayi">%${sayi(f.kdv)}</td><td>${f.aciklama || html`<span class="soluk">—</span>`}</td><td class="sag sayi">${kullanim(f, i)}</td></tr>`)}
           </tbody></table></div>` : html`<${BosDurum} ikon="fatura" baslik=${cevir("Fiyat girilmemiş")} aciklama=${cevir("Tutarların hesaplanması için en az bir fiyat ekleyin.")} />`}
         <//>
-        <${K.Kart} baslik=${cevir("Litre hesabı")} sag=${html`<a href="#/ayarlar" style="color:var(--ana)">${cevir("Değiştir →")}</a>`}>
-          <div class="su-fiyat">
-            <div><${Cizim} tur="damacana" boyut=${0.8} /><span>${cevir("Damacana")}<small>${cevir("bir damacana")}</small></span><b>${K.sayiYaz(sayi(a.damacanaL))} L</b></div>
-            <div><${Cizim} tur="bardak" boyut=${0.8} /><span>${cevir("Bardak su koli")}<small>${a.koliBardak} ${cevir("bardak ×")} ${a.bardakMl} ml</small></span><b>${K.sayiYaz((sayi(a.koliBardak) * sayi(a.bardakMl)) / 1000, 1)} L</b></div>
-          </div>
-        <//>
+        <div class="tz-sutun">
+          <${GuncelFiyat} fiyat=${guncel} />
+          <${K.Kart} baslik=${cevir("Litre hesabı")} sag=${html`<a href="#/ayarlar" style="color:var(--ana)">${cevir("Değiştir →")}</a>`}>
+            <div class="su-fiyat">
+              <div><${Cizim} tur="damacana" boyut=${0.8} /><span>${cevir("Damacana")}<small>${cevir("bir damacana")}</small></span><b>${K.sayiYaz(sayi(a.damacanaL))} L</b></div>
+              <div><${Cizim} tur="bardak" boyut=${0.8} /><span>${cevir("Bardak su koli")}<small>${a.koliBardak} ${cevir("bardak ×")} ${a.bardakMl} ml</small></span><b>${K.sayiYaz((sayi(a.koliBardak) * sayi(a.bardakMl)) / 1000, 1)} L</b></div>
+              <div><${Cizim} tur="limonata" boyut=${0.8} /><span>${cevir("Limonata koli")}<small>${cevir("Litre hesabına girmez")}</small></span><b class="soluk">—</b></div>
+            </div>
+          <//>
+        </div>
       </div>`;
+  }
+
+  /* Güncel fiyat kartı: Genel Bakış ve Fiyatlar (Kamil'in önerisi, 2.2: limonata fiyatı Fiyatlar'da da görünsün). */
+  function GuncelFiyat({ fiyat, baglanti }) {
+    return html`<${K.Kart} baslik=${cevir("Güncel fiyat")} sag=${baglanti && html`<a href="#/fiyatlar" style="color:var(--ana)">${cevir("Fiyatlar →")}</a>`}>
+      ${fiyat ? html`<div class="su-fiyat">${S.URUNLER.map((u) => html`<div><${Cizim} tur=${u.id} boyut=${0.8} /><span>${cevir(u.ad)}<small>${cevir(u.birim)} ${cevir("başına")}</small></span><b>${sayi(fiyat[u.id]) ? tl(sayi(fiyat[u.id])) : html`<span class="soluk">—</span>`}</b></div>`)}</div>
+        <p class="soluk kucuk" style="margin:10px 0 0">${tarihYaz(fiyat.tarih)} ${cevir("itibarıyla")}${sayi(fiyat.kdv) ? NT.dil.m(" · KDV %{0}", fiyat.kdv) : cevir(" · KDV dahil")}${fiyat.aciklama ? ' · ' + fiyat.aciklama : ''}</p>`
+        : html`<p class="soluk" style="margin:0">${cevir("Fiyat girilmemiş.")} ${baglanti && html`<a href="#/fiyatlar">${cevir("Fiyat ekleyin →")}</a>`}</p>`}
+    <//>`;
   }
 
   /* ---------------- Ayarlar ---------------- */

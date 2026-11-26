@@ -1,4 +1,4 @@
-/* Enerji — arayüz: genel bakış, kayıtlar, rapor (yıl × ay), ayarlar. Sistemi yalnız Kamil ve Farukcan görür ve kullanır. */
+/* Enerji — arayüz: genel bakış, kayıtlar, rapor (yıl × ay), ayarlar. Sistemi yalnız Kamil, Farukcan Bey ve Baturhan Bey görür ve kullanır. */
 (function () {
   'use strict';
   const NT = window.NT;

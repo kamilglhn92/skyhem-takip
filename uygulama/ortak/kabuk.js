@@ -18,16 +18,19 @@
   const depo = () => b.depo;
   document.documentElement.classList.add('tezgah');
 
-  /* ---------------- Yazma kısıtı (Satış, Yemek): yalnız Kamil ve Farukcan yazar, diğerleri görür ----------------
+  /* ---------------- Yazma kısıtı (Satış, Yemek): yalnız mimar / onay yetkilisi (Kamil, Farukcan, Baturhan) ya da kişiye özel "tam" yetki yazar, diğerleri görür ----------------
      Giriş ad + ortak erişim kodu olduğundan kısıt ada bakar; gerçek kimlik doğrulaması değildir: kodu bilen biri adını değiştirirse aşılır. */
   const YAZICILAR = ['kamil', 'farukcan'];
   const kisit = { var: false, ek: '', gizli: false };
   const yetkili = () => b.hesap ? !!(b.hesap.mimar || b.hesap.onay) : YAZICILAR.includes(NT.c.kucuk(String(b.kullanici || '').trim().split(/\s+/)[0]));
-  const yazabilir = () => !kisit.var || yetkili();
+  /* Kişiye özel "tam" yetki (2.2): modüle Yönetici gibi yazar (ör. Alex ve Barlas Satış'a; sunucu: surum-2-2-modul-yetki.sql). */
+  const yazabilir = () => !kisit.var || yetkili() || NT.c.modulYetki(b.modul.id) === 'tam';
   /* gizli: sistem yetkili olmayanlara hiç gösterilmez (Enerji); karşılama ekranı da kartı gizler (portal.js › ozel). */
   /* Canlıda personel rolü (mimar değil) yönetim modüllerini açamaz (sunucu da vermez; context/personel-paneli.md 2. aşama). */
+  /* Kişiye özel "yok" yetkisi modülü yönetim tarafında kapatır; personel panelinden açılan personel görünümü (kendi kaydı) açık kalır. */
   const YONETIM_MODULLERI = ['satis', 'su', 'enerji', 'klips'];
-  const gorebilir = () => (!kisit.gizli || yetkili()) && !(NT.c.personelRolu() && YONETIM_MODULLERI.includes(b.modul.id));
+  const gorebilir = () => (!kisit.gizli || yetkili()) && !(NT.c.personelRolu() && YONETIM_MODULLERI.includes(b.modul.id))
+    && !(NT.c.modulYetki(b.modul.id) === 'yok' && !NT.c.personelGorunumu());
   function yazmaKisitla({ ek = '', gizli = false } = {}) {
     kisit.var = true;
     kisit.ek = ek;
@@ -36,7 +39,7 @@
     NT.Depo.prototype.kaydet = function (ops) {
       /* Sunum modunun örnek verisi hazırlanırken (durum henüz 'hazir' değilken) engellenmez. Başka modülün deposu (Satış'taki klips) etkilenmez. */
       if (this === b.depo && b.durum === 'hazir' && !yazabilir()) {
-        bildir(cevir("Bu sistemde kayıtları yalnız Kamil ve Farukcan girebilir."), { tur: 'hata' });
+        bildir(cevir("Bu sistemde kayıtları yalnız Kamil, Farukcan Bey ve Baturhan Bey girebilir."), { tur: 'hata' });
         return Promise.resolve([]);
       }
       return asil.call(this, ops);
@@ -211,8 +214,22 @@
           : html`<${Alan} etiket=${cevir("Adınız")} sinif="s6"><div style="display:flex;gap:8px"><input class="girdi" value=${ad} onInput=${(e) => setAd(e.target.value)} />
           <button class="d" disabled=${!ad.trim() || ad.trim() === b.kullanici} onClick=${() => { b.kullaniciAyarla(ad); bildir(cevir("Adınız güncellendi.")); }}>${cevir("Kaydet")}</button></div><//>`}
         <${Alan} etiket=${cevir("Görünüm")} sinif="s6"><div class="segment">${[['oto', cevir('Sistem', 'System')], ['acik', cevir('Açık', 'Light')], ['koyu', cevir('Koyu', 'Dark')]].map(([id, yazi]) => html`<button class=${t === id ? 'secili' : ''} onClick=${() => { setT(id); temaUygula(id); }}>${yazi}</button>`)}</div><//>
+        ${b.hesap && NT.c.gorunumSecilebilir() && !NT.c.cihazPersonel() && html`<${CihazGorunumu} />`}
       </div>
     <//>`;
+  }
+  /* Cihaz görünümü (2.2): yönetim yetkili hesap bu cihazda programı personel gibi kullanır (ör. telefonda). Yalnız bu cihazı etkiler;
+     geri dönüş Personel paneli › Profil'dedir. */
+  function CihazGorunumu() {
+    const gec = async () => {
+      if (!(await onayla(cevir('Bu cihazda program personel görünümüyle açılacak: yalnız Personel ve Üretim panelleri görünür. Öteki cihazlarınız değişmez. Geri dönmek için Personel paneli › Profil.', 'On this device the app will open in the staff view: only the Staff and Production panels are shown. Your other devices do not change. To switch back: Staff panel › Profile.'),
+        { baslik: cevir('Bu cihazda personel görünümü', 'Staff view on this device'), evet: cevir('Personel görünümüne geç', 'Switch to staff view') }))) return;
+      NT.c.cihazGorunumuAyarla(true);
+      location.href = NT.c.adres('portal');
+    };
+    return html`<${Alan} etiket=${cevir('Bu cihaz', 'This device')} sinif="s12">
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="d" onClick=${gec}><${Ikon} ad="kisi" boyut=${15} />${cevir('Bu cihazda personel görünümünü kullan', 'Use the staff view on this device')}</button>
+      <span class="kucuk soluk">${cevir('Örneğin telefonda: program personel ekranlarıyla açılır, yetkiniz değişmez.', 'For example on a phone: the app opens with the staff screens; your permissions do not change.')}</span></div><//>`;
   }
   function Bulut() {
     const d = depo();
@@ -308,7 +325,7 @@
     const durum = d.hata ? 'hata' : d.bekleyen.length ? 'bekliyor' : '';
     const Sayfa = sayfalar[sekme] || sayfalar[sekmeler[0].id];
     if (!gorebilir()) return html`<div class=${'tz-iskelet tz-m-' + b.modul.id}><div class="tz-ana"><main class="tz-icerik" style="max-width:560px;margin:12vh auto 0">
-      <${BosDurum} ikon="yasak" baslik=${NT.dil.m("{0} size açık değil", cevir(b.modul.ad))} aciklama=${NT.c.personelRolu() ? cevir("Bu sistem yönetim panelindedir.", "This tracker is in the management panel.") : cevir("Bu sistemi yalnız Kamil ve Farukcan görebilir.")} />
+      <${BosDurum} ikon="yasak" baslik=${NT.dil.m("{0} size açık değil", cevir(b.modul.ad))} aciklama=${NT.c.personelRolu() ? cevir("Bu sistem yönetim panelindedir.", "This tracker is in the management panel.") : cevir("Bu sistemi yalnız Kamil, Farukcan Bey ve Baturhan Bey görebilir.")} />
       <div style="display:flex;justify-content:center;margin-top:16px"><${AnaEkranLinki} /></div></main></div></div>`;
     return html`<div class=${'tz-iskelet tz-m-' + b.modul.id}>
       <aside class="tz-yan">
@@ -334,7 +351,7 @@
       <div class="tz-ana">
         ${b.mod === 'demo' && html`<div class="sunum-seridi" role="alert"><${Ikon} ad="uyari" boyut=${16} /><span><b>${cevir("SUNUM MODU")}</b> ${d instanceof NT.SunumDepo ? cevir('· Örnek kayıtlar bu tarayıcıda paylaşılır.', '· Sample records are shared in this browser.') : cevir("· Örnek veriler. Burada girdiğiniz hiçbir şey kaydedilmez; sayfa kapanınca silinir.")}</span>${!ayar.geri && html`<a href=${NT.c.adres(b.modul.id, { demo: false })}>${cevir("Gerçek verilerle aç →")}</a>`}</div>`}
         <header class="tz-ust">${arama ? html`<${Arama} kaynak=${arama} />` : ''}<span style="flex:1" /><${DilSecimi} /><${TemaDugmesi} /></header>
-        <main class=${'tz-icerik' + (sekme === 'ayarlar' ? ' tz-klasik' : '')}>${!yazabilir() && sekme !== 'ayarlar' && html`<div class="uyari-kutu bilgi" style="margin-bottom:14px"><${Ikon} ad="bilgi" /><span>${cevir("Bu sistemde kayıtları yalnız Kamil ve Farukcan girebilir; siz görüntüleyebilirsiniz")}${NT.dil.yerel() === "tr-TR" ? kisit.ek : ""}.</span></div>`}<${Sayfa} /></main>
+        <main class=${'tz-icerik' + (sekme === 'ayarlar' ? ' tz-klasik' : '')}>${!yazabilir() && sekme !== 'ayarlar' && html`<div class="uyari-kutu bilgi" style="margin-bottom:14px"><${Ikon} ad="bilgi" /><span>${cevir("Bu sistemde kayıtları yalnız Kamil, Farukcan Bey ve Baturhan Bey girebilir; siz görüntüleyebilirsiniz")}${NT.dil.yerel() === "tr-TR" ? kisit.ek : ""}.</span></div>`}<${Sayfa} /></main>
       </div>
     </div>`;
   }

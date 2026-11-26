@@ -20,9 +20,11 @@
   const url = new URLSearchParams(location.search);
   const DEMO = url.has('demo');
   /* Görünüm: sunumda ?gorunum=yonetim (personel adları hariç). Canlıda personel rolü (mimar değil) her zaman personel görünümünü,
-     yönetim kadrosu ?gorunum=personel denmedikçe yönetim görünümünü açar; Kamil (personel + mimar) ?gorunum=yonetim ile yönetimi görür. */
+     yönetim kadrosu ?gorunum=personel denmedikçe yönetim görünümünü açar; Kamil (personel + mimar) ?gorunum=yonetim ile yönetimi görür.
+     2.2: Personel talepleri kişiye özel olarak kapalı yönetim hesabı (Alex, Barlas) ve cihaz görünümü personel olan hesap her zaman
+     personel görünümünü açar (NT.c.personelDuzeyi). */
   const YONETIM = DEMO ? url.get('gorunum') === 'yonetim' && !NT.personelDemo.personelMi(url.get('kullanici'))
-    : !NT.c.personelRolu() && (url.get('gorunum') === 'yonetim' || (url.get('gorunum') !== 'personel' && NT.c.hesap()?.rol === 'yonetici'));
+    : !NT.c.personelDuzeyi('personel') && (url.get('gorunum') === 'yonetim' || (url.get('gorunum') !== 'personel' && NT.c.hesap()?.rol === 'yonetici'));
   /* Onay yalnız Yönetici'de (Kamil, Farukcan). Canlıda rol tablosundan gelecek; şimdilik mevcut ad kuralı. */
   const yonetici = () => K.yetkili();
   const anonimAnahtar = () => 'nt.sunum.anonim.' + b.kullanici;
@@ -116,22 +118,37 @@
       </button>`;
   }
 
-  function IzinFormu({ kapat }) {
+  function IzinFormu({ kapat, talep }) {
     const d = depo();
-    const [f, setF] = useState({ izinTur: 'yillik', bas: '', bit: '', aciklama: '', rapor: [] });
+    const [f, setF] = useState({ izinTur: 'yillik', bas: '', bit: '', aciklama: '', rapor: [], bolum: '', pozisyon: '', isbasi: '', ...talep });
     const [denendi, setDenendi] = useState(false);
     const gonderim = useGonderim();
     const [fotoYukleniyor, setFotoYukleniyor] = useState(false);
     const s = (k) => (v) => setF((p) => ({ ...p, [k]: v }));
-    const bit = f.bit || f.bas;
+    const bit = f.bit;
     const gun = P.gunSay(f.bas, bit, f.izinTur);
     const durum = P.izinDurumu(d, b.kullanici);
-    const hata = { bas: !f.bas && c('Başlangıç tarihini seçin', 'Choose a start date'), bit: f.bit && f.bit < f.bas && c('Bitiş başlangıçtan önce olamaz', 'End cannot be before start'),
-      gun: f.bas && !gun && c('Seçilen aralıkta iş günü yok', 'No working days in this range') };
+    const hata = { bas: !f.bas && c('Başlangıç tarihini seçin', 'Choose a start date'), bit: (!f.bit || f.bit < f.bas) && c('Bitiş tarihini başlangıçtan önce olmayacak şekilde seçin', 'Choose an end date on or after the start'),
+      gun: f.bas && f.bit && !gun && c('Seçilen aralıkta iş günü yok', 'No working days in this range') };
+    const eksikler = P.izinEksikleri({ ...f, sahip: b.kullanici, gun });
     function gonder() {
       setDenendi(true);
-      if (hata.bas || hata.bit || hata.gun || fotoYukleniyor) return;
-      gonderim.calistir(() => talepYaz(d, 'izin', { izinTur: f.izinTur, bas: f.bas, bit, gun, aciklama: f.aciklama.trim(), rapor: f.rapor }), (no) => {
+      if (eksikler.length || fotoYukleniyor) return;
+      const veri = { izinTur: f.izinTur, bas: f.bas, bit, gun, aciklama: f.aciklama.trim(), rapor: f.rapor, bolum: f.bolum.trim(), pozisyon: f.pozisyon.trim(), isbasi: f.isbasi };
+      gonderim.calistir(async () => {
+        if (!talep) return talepYaz(d, 'izin', veri);
+        if (!DEMO) {
+          await NT.bulut.izinTalebiDuzenle(talep.id,veri);
+          await d.tara();
+          return talep.no;
+        }
+        await d.numuneIslem((guncel) => {
+          const simdi = guncel.kayit('talep', talep.id);
+          if (!simdi || simdi._silindi || simdi.sahip!==b.kullanici || simdi.durum!=='bekliyor') throw new Error(c('Talep değişti; yeniden açın.', 'Request changed; reopen it.'));
+          return [{ c:'talep', k:talep.id, v:veri }];
+        });
+        return talep.no;
+      }, (no) => {
         kapat();
         K.ac(Gonderildi, { baslik: c('Talebiniz gönderildi', 'Request sent'), metin: gonderildiMetni(no,
           DEMO ? '{0} numaralı izin talebiniz yönetime iletildi.' : '{0} numaralı izin talebiniz yönetime iletildi. Onaylanınca burada ve Yoklama’da görünür.',
@@ -141,17 +158,25 @@
     return html`<${Modal} baslik=${c('İzin talebi', 'Leave request')} kapat=${kapat} sinif="pn-form"
       alt=${html`<${GonderimAlt} gonderim=${gonderim} kapat=${kapat} gonder=${gonder} etiket=${c('Talebi gönder', 'Send request')} devreDisi=${fotoYukleniyor} />`}>
       <div class="modal-ic pn-alanlar">
+        <p class="soluk kucuk">${c('FR-034 · Bütün bilgiler zorunludur. İmzalar onaydan sonra kâğıt üzerinde atılır.', 'FR-034 · All fields are required. Signatures are added on paper after approval.')}</p>
+        <${Alan} etiket=${c('Ad soyad', 'Full name')}><input class="girdi" value=${b.kullanici} readOnly /><//>
+        <div class="pn-yanyana">
+          <${Alan} etiket=${c('Bölüm', 'Department')}><input aria-label=${c('Bölüm','Department')} class="girdi" value=${f.bolum} maxLength="80" required onInput=${(e)=>s('bolum')(e.target.value)} /><//>
+          <${Alan} etiket=${c('Pozisyon', 'Position')}><input aria-label=${c('Pozisyon','Position')} class="girdi" value=${f.pozisyon} maxLength="80" required onInput=${(e)=>s('pozisyon')(e.target.value)} /><//>
+        </div>
         <${Alan} etiket=${c('İzin türü', 'Leave type')}><${Secenekler} sinif="iki" liste=${P.IZIN_TURLERI} deger=${f.izinTur} degis=${s('izinTur')} /><//>
         <div class="pn-yanyana">
-          <${Alan} etiket=${c('Başlangıç', 'From')} hata=${denendi && hata.bas}><input class="girdi" type="date" value=${f.bas} min=${bugun()} onInput=${(e) => s('bas')(e.target.value)} /><//>
-          <${Alan} etiket=${c('Bitiş', 'To')} hata=${(denendi || f.bit) && hata.bit} ipucu=${!f.bit && f.bas ? c('Boş bırakırsanız tek gün', 'Leave empty for a single day') : ''}><input class="girdi" type="date" value=${f.bit} min=${f.bas || bugun()} onInput=${(e) => s('bit')(e.target.value)} /><//>
+          <${Alan} etiket=${c('Başlangıç', 'From')} hata=${denendi && hata.bas}><input aria-label=${c('Başlangıç','From')} class="girdi" type="date" value=${f.bas} min=${bugun()} onInput=${(e) => s('bas')(e.target.value)} /><//>
+          <${Alan} etiket=${c('Bitiş', 'To')} hata=${denendi && hata.bit}><input aria-label=${c('Bitiş','To')} class="girdi" type="date" value=${f.bit} min=${f.bas || bugun()} onInput=${(e) => s('bit')(e.target.value)} /><//>
         </div>
         <div class=${'pn-hesap' + (denendi && hata.gun ? ' hata' : '')}>
           <b>${f.bas ? (hata.gun || cm(f.izinTur === 'raporlu' ? '{0} gün' : '{0} iş günü', f.izinTur === 'raporlu' ? '{0} days' : '{0} working days', gun)) : c('Tarih seçince gün sayısı hesaplanır', 'Pick dates to count the days')}</b>
           ${f.izinTur === 'yillik' && durum && html`<span>${cm('Yıllık izin hakkınız: {0} gün · kalan {1}', 'Annual leave: {0} days · {1} left', durum.hak, durum.kalan - durum.bekleyen)}${f.bas && gun ? cm(' → bu talepten sonra {0}', ' → {0} after this request', durum.kalan - durum.bekleyen - gun) : ''}</span>`}
           ${f.izinTur === 'yillik' && durum && durum.kalan - durum.bekleyen - gun < 0 && html`<span class="kirmizi">${c('Hakkınızdan fazla gün istiyorsunuz; yönetim ayrıca değerlendirir.', 'This exceeds your entitlement; management will review it.')}</span>`}
         </div>
-        <${Alan} etiket=${c('Açıklama', 'Note')}><textarea class="girdi" rows="3" value=${f.aciklama} onInput=${(e) => s('aciklama')(e.target.value)} placeholder=${c('İsteğe bağlı', 'Optional')} /><//>
+        <${Alan} etiket=${c('İşbaşı tarihi', 'Return to work')}><input aria-label=${c('İşbaşı tarihi','Return to work')} class="girdi" type="date" value=${f.isbasi} min=${f.bit ? P.gunEkle(f.bit,1) : bugun()} required onInput=${(e)=>s('isbasi')(e.target.value)} /><//>
+        <${Alan} etiket=${c('Açıklama', 'Note')}><textarea aria-label=${c('Açıklama','Note')} class="girdi" rows="3" maxLength="300" required value=${f.aciklama} onInput=${(e) => s('aciklama')(e.target.value)} /><//>
+        ${denendi && eksikler.length>0 && html`<div class="uyari-kutu" role="alert">${c('Eksik veya geçersiz bilgiler', 'Missing or invalid details')}: ${eksikler.map((x)=>NT.dil.t(x)).join(', ')}</div>`}
         ${f.izinTur === 'raporlu' && html`<div class="pn-gizli-ek"><${BelgeKutusu} foto kameraVeGaleri gizli talep kilitli=${gonderim.bekliyor} yuklemeDegis=${setFotoYukleniyor}
           baslik=${c('Rapor fotoğrafı', 'Sick note photo')} ekler=${f.rapor} degis=${s('rapor')} />
           <span class="pn-kilit"><${Ikon} ad="goz" boyut=${14} />${c('Yalnız yönetim görür (sağlık bilgisi).', 'Only management can see it (health data).')}</span></div>`}
@@ -372,6 +397,7 @@
     if (detay.includes('PZ002')) return c('Talep değişti veya daha önce karara bağlandı. Listeyi yenileyip kontrol edin.', 'The request changed or was already decided. Refresh the list and check again.');
     if (detay.includes('PZ003')) return c('İzin türü veya tarihleri geçersiz.', 'The leave type or dates are invalid.');
     if (detay.includes('PZ004')) return c('Bu tarihlerde çakışan bir Yoklama kaydı var. Onaylamadan önce o kaydı kontrol edin.', 'An attendance entry overlaps these dates. Check it before approving.');
+    if (detay.includes('PZ005')) return c('FR-034 eksik veya geçersiz. Talep sahibi bütün izin bilgilerini tamamlamalıdır.', 'FR-034 is incomplete or invalid. The employee must complete all leave details.');
     return cm('İzin talebi kaydedilemedi. {0}', 'The leave request could not be saved. {0}', e.message);
   }
 
@@ -452,6 +478,10 @@
     const izinDurum = yonetimde && t.tur === 'izin' && t.izinTur === 'yillik' ? P.izinDurumu(d, t.sahip) : null;
     return html`<${NT.ui.KayitDetay} baslik=${adi(tur)} durum=${html`<${Rozet} durum=${t.durum} /><${GorulduRozeti} koleksiyon="talep" kayit=${t} />`} ozet=${ozet} kapat=${kapat}>
       <${NT.ui.DetayBolumu} baslik=${c('Ayrıntı', 'Details')} ikon=${tur.ikon} alanlar=${alanlar} belgeler=${[[c('Fotoğraf', 'Photo'), t.foto], yonetimde && [c('Rapor', 'Sick note'), t.rapor]].filter(Boolean)} />
+      ${t.tur==='izin' && html`<${NT.ui.DetayBolumu} baslik="FR-034" ikon="liste" alanlar=${[[c('Bölüm','Department'),t.bolum||'—'],[c('Pozisyon','Position'),t.pozisyon||'—'],[c('İşbaşı tarihi','Return to work'),t.isbasi?tarihYaz(t.isbasi):'—']]} />
+        ${P.izinEksikleri(t).length>0 && html`<p class="uyari-kutu">${c('Form eksik; onaylanamaz', 'Incomplete form; approval blocked')}: ${P.izinEksikleri(t).map((x)=>NT.dil.t(x)).join(', ')}</p>`}
+        ${t.sahip===b.kullanici && t.durum==='bekliyor' && html`<button class="d" onClick=${()=>{kapat();K.ac(IzinFormu,{talep:t});}}>${c('İzin bilgilerini düzenle','Edit leave details')}</button>`}
+        ${yonetimde && onayYetkilisi() && ['onaylandi','reddedildi'].includes(t.durum) && html`<button class="d" disabled=${P.izinEksikleri(t).length>0} onClick=${()=>P.izinYazdir(t)}><${Ikon} ad="yazici" />${c('FR-034 yazdır · İK ve personel','Print FR-034 · HR and employee')}</button>`}`}
       ${izinDurum && html`<div class="uyari-kutu bilgi"><${Ikon} ad="takvim" /><span>${cm('{0}: bu izin yılı hakkı {1} gün, kullanılan {2}, kalan {3}.', '{0}: entitlement {1} days this leave year, used {2}, left {3}.', t.sahip, izinDurum.hak, izinDurum.kullanilan, izinDurum.kalan)}</span></div>`}
       ${t.karar && html`<${NT.ui.DetayBolumu} baslik=${c('Karar', 'Decision')} ikon="daire_tik" alanlar=${[[c('Karar veren', 'Decided by'), t.karar.kim], [c('Tarih', 'Date'), tarihYaz(t.karar.tarih)], [c('Not', 'Note'), t.karar.not, true]]} />`}
       ${yonetimde && t.durum === 'bekliyor' && html`<${KararDugmeleri} talep=${t} sonra=${kapat} />`}
@@ -467,6 +497,7 @@
       olaylar = await d.numuneIslem((guncel) => {
         const kayit = guncel.kayit('talep', t.id);
         if (!onayYetkilisi() || kayit?.sahip === b.kullanici || kayit?._silindi || kayit?.durum !== 'bekliyor') return [];
+        if (durum==='onaylandi' && kayit.tur==='izin' && P.izinEksikleri(kayit).length) throw new Error('FR-034 eksik: '+P.izinEksikleri(kayit).join(', '));
         return [{ c: 'talep', k: t.id, v: { durum, karar: { kim: b.kullanici, tarih: bugun(), not } } }];
       });
     } catch (e) {
@@ -489,7 +520,7 @@
     if (!onayYetkilisi()) return html`<span class="soluk kucuk pn-yalniz">${c('Onayı yalnız Yönetici verir', 'Only managers approve')}</span>`;
     if (talep.sahip === b.kullanici) return html`<span class="soluk kucuk pn-yalniz">${c('Kendi talebinize karar veremezsiniz', 'You cannot decide on your own request')}</span>`;
     return html`<div class=${'pn-karar' + (kompakt ? ' kompakt' : '')}>
-      <button class="d ana-d kucuk-d" onClick=${async (e) => { e.stopPropagation(); if (await karar(talep, talep.tur === 'ariza' ? 'tamamlandi' : 'onaylandi')) sonra?.(); }}><${Ikon} ad="tik" boyut=${15} />${talep.tur === 'ariza' ? c('Giderildi', 'Fixed') : c('Onayla', 'Approve')}</button>
+      <button class="d ana-d kucuk-d" disabled=${talep.tur==='izin' && P.izinEksikleri(talep).length>0} title=${talep.tur==='izin' && P.izinEksikleri(talep).length ? c('Personel FR-034 bilgilerini tamamlamalı','Employee must complete FR-034 details') : ''} onClick=${async (e) => { e.stopPropagation(); if (await karar(talep, talep.tur === 'ariza' ? 'tamamlandi' : 'onaylandi')) sonra?.(); }}><${Ikon} ad="tik" boyut=${15} />${talep.tur === 'ariza' ? c('Giderildi', 'Fixed') : c('Onayla', 'Approve')}</button>
       <button class="d kucuk-d" onClick=${(e) => { e.stopPropagation(); K.ac(RedFormu, { talep, sonra }); }}>${c('Reddet', 'Decline')}</button></div>`;
   }
 
@@ -804,7 +835,27 @@
         <p class="soluk kucuk">${cm('İzin yılı {0} – {1} · kıdem {2} yıl.', 'Leave year {0} – {1} · {2} years of service.', tarihYaz(izin.bas), tarihYaz(izin.bit), izin.kidem)}</p></section>`}
       <section class="pn-bolum"><h2>${c('Görünüm', 'Display')}</h2><div class="pn-ayar"><${NT.dil.DilSecimi} /><${K.TemaDugmesi} /></div></section>
       <section class="pn-bolum"><h2>${c('Gizlilik', 'Privacy')}</h2><p class="kucuk">${c('Talep ve bildirimlerinizi yalnız siz ve yönetim görürsünüz. İsimsiz bildirimlerde adınız hiçbir yerde tutulmaz; takip kodunu saklayın. Sağlık raporu görsellerini yalnız yönetim görür.', 'Only you and management see your requests and reports. Anonymous reports never store your name; keep the tracking code. Only management sees sick-note images.')}</p></section>
+      ${!DEMO && NT.c.gorunumSecilebilir() && html`<${CihazGorunumu} />`}
       ${!DEMO && html`<section class="pn-bolum"><h2>${c('Hesap', 'Account')}</h2><button class="d" onClick=${async () => { if (await NT.ui.onayla(c('Bu cihazdaki oturum kapatılsın mı?', 'Sign out on this device?'), { evet: c('Çıkış yap', 'Sign out') })) b.ayril(); }}><${Ikon} ad="kapat" boyut=${15} />${c('Çıkış yap', 'Sign out')}</button></section>`}`;
+  }
+
+  /* Cihaz görünümü (2.2, SÜRÜM 2.2 NOTLARI 2. madde): yönetim yetkili hesap bu cihazda personel gibi çalışır ya da yönetime döner.
+     Yalnız bu cihaz etkilenir; sunucudaki yetki değişmez (ortak/cekirdek.js › etkinHesap). */
+  function CihazGorunumu() {
+    const personel = NT.c.cihazPersonel();
+    const degistir = async () => {
+      const soru = personel
+        ? c('Bu cihazda program yeniden yönetim görünümüyle açılacak.', 'On this device the app will open in the management view again.')
+        : c('Bu cihazda program personel görünümüyle açılacak: yalnız Personel ve Üretim panelleri görünür. Öteki cihazlarınız değişmez.', 'On this device the app will open in the staff view: only the Staff and Production panels are shown. Your other devices do not change.');
+      if (!(await NT.ui.onayla(soru, { baslik: c('Bu cihazın görünümü', 'View on this device'), evet: personel ? c('Yönetim görünümüne dön', 'Back to management view') : c('Personel görünümüne geç', 'Switch to staff view') }))) return;
+      NT.c.cihazGorunumuAyarla(!personel);
+      location.href = NT.c.adres('portal');
+    };
+    return html`<section class="pn-bolum" data-test="cihaz-gorunumu"><h2>${c('Bu cihaz', 'This device')}</h2>
+      <p class="kucuk">${personel
+        ? c('Bu cihazda personel görünümündesiniz. Yetkiniz değişmedi; yönetim ekranları öteki cihazlarınızda açık.', 'This device uses the staff view. Your permissions did not change; management screens stay open on your other devices.')
+        : c('Bu cihazda programı personel gibi kullanabilirsiniz (örneğin telefonda). Yetkiniz değişmez.', 'You can use the app as staff on this device (for example on a phone). Your permissions do not change.')}</p>
+      <button class="d" onClick=${degistir}><${Ikon} ad=${personel ? 'geri' : 'kisi'} boyut=${15} />${personel ? c('Bu cihazda yönetim görünümüne dön', 'Back to the management view on this device') : c('Bu cihazda personel görünümünü kullan', 'Use the staff view on this device')}</button></section>`;
   }
 
   const SEKMELER = [
@@ -972,11 +1023,12 @@
         { id: 'talepler', ad: 'Talepler', ikon: 'liste' },
         { id: 'bildirimler', ad: 'Bildirimler', ikon: 'uyari' },
         { id: 'izin', ad: 'İzin durumu', ikon: 'takvim' },
+        ...(NT.islemKaydi.yetkili() ? [{ id:'islemler', ad:'İşlem kaydı', ikon:'liste' }] : []),
         { id: 'taleplerim', ad: 'Taleplerim', ikon: 'kisi', sayac: (d) => P.benimTaleplerim(d, b.kullanici).filter((t) => t.durum === 'bekliyor').length },
         { id: 'bildirimlerim', ad: 'Bildirdiklerim', ikon: 'bilgi' },
         { id: 'ayarlar', ad: 'Ayarlar', ikon: 'ayar' },
       ].filter((s) => (onayli ? s.id !== 'bildirimlerim' : ['taleplerim', 'bildirimlerim', 'ayarlar'].includes(s.id))),
-      sayfalar: { onaylar: Onaylar, talepler: TumTalepler, bildirimler: TumBildirimler, izin: IzinDurumu, taleplerim: YonetimTaleplerim, bildirimlerim: YonetimBildirimlerim, ayarlar: () => html`<${K.AyarlarSayfasi} />` },
+      sayfalar: { onaylar: Onaylar, talepler: TumTalepler, bildirimler: TumBildirimler, izin: IzinDurumu, islemler: NT.islemKaydi.Ekran, taleplerim: YonetimTaleplerim, bildirimlerim: YonetimBildirimlerim, ayarlar: () => html`<${K.AyarlarSayfasi} />` },
     });
     return;
   }
