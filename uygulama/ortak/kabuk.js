@@ -27,10 +27,11 @@
   const yazabilir = () => !kisit.var || yetkili() || NT.c.modulYetki(b.modul.id) === 'tam';
   /* gizli: sistem yetkili olmayanlara hiç gösterilmez (Enerji); karşılama ekranı da kartı gizler (portal.js › ozel). */
   /* Canlıda personel rolü (mimar değil) yönetim modüllerini açamaz (sunucu da vermez; context/personel-paneli.md 2. aşama). */
-  /* Kişiye özel "yok" yetkisi modülü yönetim tarafında kapatır; personel panelinden açılan personel görünümü (kendi kaydı) açık kalır. */
+  /* "Yok" yönetim modüllerini kapatır. Personel görünümü olan modüllerde kişinin kendi kaydı açık kalabilir. */
   const YONETIM_MODULLERI = ['satis', 'su', 'enerji', 'klips'];
   const gorebilir = () => (!kisit.gizli || yetkili()) && !(NT.c.personelRolu() && YONETIM_MODULLERI.includes(b.modul.id))
-    && !(NT.c.modulYetki(b.modul.id) === 'yok' && !NT.c.personelGorunumu());
+    && !(b.modul.id === 'yoklama' && !NT.c.personelAraciAcik('yoklama'))
+    && !(NT.c.modulYetki(b.modul.id) === 'yok' && (YONETIM_MODULLERI.includes(b.modul.id) || !NT.c.personelGorunumu()));
   function yazmaKisitla({ ek = '', gizli = false } = {}) {
     kisit.var = true;
     kisit.ek = ek;
@@ -324,9 +325,6 @@
     const cevrimici = (d.kisiler || []).filter((k) => Date.now() - k.t < 90000);
     const durum = d.hata ? 'hata' : d.bekleyen.length ? 'bekliyor' : '';
     const Sayfa = sayfalar[sekme] || sayfalar[sekmeler[0].id];
-    if (!gorebilir()) return html`<div class=${'tz-iskelet tz-m-' + b.modul.id}><div class="tz-ana"><main class="tz-icerik" style="max-width:560px;margin:12vh auto 0">
-      <${BosDurum} ikon="yasak" baslik=${NT.dil.m("{0} size açık değil", cevir(b.modul.ad))} aciklama=${NT.c.personelRolu() ? cevir("Bu sistem yönetim panelindedir.", "This tracker is in the management panel.") : cevir("Bu sistemi yalnız Kamil, Farukcan Bey ve Baturhan Bey görebilir.")} />
-      <div style="display:flex;justify-content:center;margin-top:16px"><${AnaEkranLinki} /></div></main></div></div>`;
     return html`<div class=${'tz-iskelet tz-m-' + b.modul.id}>
       <aside class="tz-yan">
         <a class="tz-marka" href=${NT.ui.panelSecimiAdresi()} title=${cevir('Paneller', 'Panels')}><img src="uygulama/ortak/logo.svg" alt="SKYHEM" /><span>${cevir(b.modul.ad)}</span></a>
@@ -426,6 +424,14 @@
   }
 
   /* ---------------- Başlat ---------------- */
+  function ErisimKapali() {
+    const aciklama = NT.c.personelRolu() ? cevir("Bu sistem yönetim panelindedir.", "This tracker is in the management panel.")
+      : b.modul.id === 'su' ? '' : cevir("Bu sistemi yalnız Kamil, Farukcan Bey ve Baturhan Bey görebilir.");
+    return html`<div class=${'tz-iskelet tz-m-' + b.modul.id}><div class="tz-ana"><main class="tz-icerik" style="max-width:560px;margin:12vh auto 0">
+      <${BosDurum} ikon="yasak" baslik=${NT.dil.m("{0} size açık değil", cevir(b.modul.ad))} aciklama=${aciklama} />
+      <div style="display:flex;justify-content:center;margin-top:16px"><${AnaEkranLinki} /></div></main></div></div>`;
+  }
+
   function calistir(ayar) {
     function Kok() {
       useDil();
@@ -443,7 +449,8 @@
           if (uzak.length) bildir(NT.dil.m("{0} {1} yaptı.", [...new Set(uzak.map((e) => e.u))].join(', '), uzak.length === 1 ? cevir('bir değişiklik', 'one change') : NT.dil.m('{0} değişiklik', uzak.length)));
         });
       }, [b.depo]);
-      const ic = b.durum === 'hazir' && b.depo ? html`<${Iskelet} ayar=${ayar} />`
+      const ic = b.durum === 'hazir' && !gorebilir() ? html`<${ErisimKapali} />`
+        : b.durum === 'hazir' && b.depo ? html`<${Iskelet} ayar=${ayar} />`
         : b.durum === 'basliyor' ? html`<div style="display:grid;place-items:center;height:100vh;color:var(--soluk)">${cevir("Yükleniyor…")}</div>` : html`<${Kurulum} />`;
       return html`${ic}<${Katman} /><${GlobalKatman} />`;
     }

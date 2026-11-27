@@ -383,7 +383,7 @@
       <div class="us-akis-detay">${ayrinti(h)}</div>${h.gram ? html`<strong>${kg(h.gram)}</strong>` : null}</li>`)}</ol>`
       : html`<${BosDurum} ikon="liste" baslik=${c('Stok hareketi yok')} />`;
   }
-  /* Emir yazma: sunumda doğrudan, bulutta yalnız üst yetkiye açık sunucu işleviyle (uretim_dolum_emri_kaydet). */
+  /* Emir yazma: sunumda yerel, bulutta uretim_dolum_emri_kaydet yetkiyi denetler. */
   async function emirYaz(anahtar, emir) {
     const d = b.depo;
     if (b.mod === 'demo') { await d.kaydet([{ c: 'dolumEmri', k: anahtar, v: emir }]); return; }
@@ -434,7 +434,9 @@
   }
   function DolumEmirleri() {
     const liste = NT.stokAkisi.emirler(b.depo);
-    const emirVer = K.yetkili();
+    const iptalEdebilir = K.yetkili();
+    const emirVer = iptalEdebilir || (NT.c.hesap()?.rol === 'yonetici' && NT.c.modulYetki('uretim_dolum_emri') === 'tam');
+    const uygulayabilir = NT.c.personelAraciAcik('dolum');
     async function iptal(e) {
       if (!(await NT.ui.onayla(m('{0} dolum emri iptal edilsin mi?', e.no)))) return;
       try { await emirYaz(uid(16), { tip: 'emirIptal', emir: e.id, tarih: bugun() }); bildir(m('{0} iptal edildi.', e.no)); }
@@ -445,8 +447,9 @@
         <strong>${e.no} · ${e.urun}</strong><b>${e.eksik} × ${c(e.ambalaj)}</b>
         <small>${c('Dolum kaynağı')} · ${e.yer || veri().kaynaklar.get(e.kaynak)?.yer || e.kaynak}${e.elle ? '' : ' · ' + c('Satış siparişi')}</small>
         ${e.not && html`<small>${e.not}</small>`}
-        <div class="us-islemler">${dugme('Dolumu kaydet','dolum',()=>formAc(Dolum,{kaynak:e.kaynak,emir:e}))}
-          ${e.elle && emirVer && dugme('İptal et', 'kapat', () => iptal(e))}</div></article>`)}</div>`
+        ${(uygulayabilir || (e.elle && iptalEdebilir)) && html`<div class="us-islemler">
+          ${uygulayabilir && dugme('Dolumu kaydet','dolum',()=>formAc(Dolum,{kaynak:e.kaynak,emir:e}))}
+          ${e.elle && iptalEdebilir && dugme('İptal et', 'kapat', () => iptal(e))}</div>`}</article>`)}</div>`
         : html`<${BosDurum} ikon="liste" baslik=${c('Açık dolum emri yok')} />`}<//>`;
   }
   function Hareketler() {

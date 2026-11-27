@@ -153,7 +153,8 @@
         if (!this.hesap.sifreBelirlendi) return this.durumYap('sifre');
         // Önceki sürümün hesaplar arasında paylaşılan çevrimdışı kopyalarını bırakma.
         await Promise.all([...Object.values(MODULLER).map(onbellekAdi), personelYemekOnbellek].map(idbSil));
-        if (M.depoYok) return this.durumYap('hazir');
+        if (M.depoYok || (M.id === 'su' && NT.c.gercekHesap()?.yetki.su === 'yok')
+          || (M.id === 'yoklama' && !NT.c.personelAraciAcik('yoklama'))) return this.durumYap('hazir');
         await this.bulutAc();
       } catch (e) {
         return this.hataYap(e);

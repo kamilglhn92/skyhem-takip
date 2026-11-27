@@ -77,23 +77,27 @@
     const o = Y.OGUNLER.find((x) => x.id === ogun);
     if (gunluk) {
       const gorsel = !k && !l.length ? Y.menu(d, tarih.slice(0, 7), ogun)?.ek : null;
-      const baslik = html`<span class="ym-gunluk-baslik">
-        <span class="ym-gunluk-ikon"><${Ikon} ad=${ogun === 'ogle' ? 'gunes' : 'ay'} boyut=${18} /></span>
-        <span>${cevir(o.ad)} ${cevir("menüsü")}</span>
-      </span>`;
-      const eylem = k && l.length ? html`<button type="button" class="d kucuk-d" onClick=${() => setGoster(!goster)}><${Ikon} ad="goz" boyut=${15} />${goster ? cevir("Yazıyı göster") : cevir("Resmi göster")}</button>`
-        : gorsel && html`<button type="button" class="d kucuk-d" onClick=${() => ekAc(gorsel)}><${Ikon} ad="goz" boyut=${15} />${cevir("Resmi aç")}</button>`;
-      return html`<${K.Kart} sinif=${'ym-gunluk-kart ym-gunluk-' + ogun} baslik=${baslik} sag=${eylem}>
+      const eylem = k && l.length ? html`<button type="button" class="ym-tahta-kaynak" onClick=${() => setGoster(!goster)}><${Ikon} ad="goz" boyut=${16} />${goster ? cevir("Yazıyı göster") : cevir("Resmi göster")}</button>`
+        : gorsel && html`<button type="button" class="ym-tahta-kaynak" onClick=${() => ekAc(gorsel)}><${Ikon} ad="goz" boyut=${16} />${cevir("Resmi aç")}</button>`;
+      return html`<article class=${'ym-gunluk-kart ym-gunluk-' + ogun}>
+        <h3 class="ym-gunluk-baslik"><${Ikon} ad=${ogun === 'ogle' ? 'gunes' : 'ay'} boyut=${19} />${cevir(o.ad)}</h3>
         ${goster && k ? html`<${Kesit} tarih=${tarih} ogun=${ogun} genislik=${genislik} />`
-          : l.length ? html`<ul class="ym-gunluk-liste">${l.map((yemek) => html`<li>${yemek}</li>`)}</ul>`
-          : html`<p class="soluk">${gorsel ? cevir('Bugünün menüsü aylık görselde.', 'Today’s menu is in the monthly image.', 'Меню на сегодня доступно на изображении за месяц.') : cevir("Menü yüklenmemiş")}</p>`}
-      <//>`;
+          : l.length ? html`<ul class="ym-gunluk-liste" role="list">${l.map((yemek) => html`<li>${yemek}</li>`)}</ul>`
+          : html`<p class="ym-gunluk-bos">${gorsel ? cevir('Bugünün menüsü aylık görselde.', 'Today’s menu is in the monthly image.', 'Меню на сегодня доступно на изображении за месяц.') : cevir("Menü yüklenmemiş")}</p>`}
+        ${eylem}
+      </article>`;
     }
     return html`<div class="ym-menu">
       <div class="ym-menu-bas"><b>${cevir(o.ad)} ${cevir("menüsü")}</b>${k && html`<button type="button" class="d hayalet kucuk-d" onClick=${() => setGoster(!goster)}><${Ikon} ad="goz" boyut=${14} />${goster ? cevir("Yazıyı göster") : cevir("Resmi göster")}</button>`}</div>
       ${goster && k ? html`<${Kesit} tarih=${tarih} ogun=${ogun} genislik=${genislik} />`
         : l.length ? html`<ul class="ym-yemekler">${l.map((x) => html`<li>${x}</li>`)}</ul>` : html`<span class="soluk kucuk">${k ? cevir("Yazıya çevrilmemiş; resmi görün") : cevir("Menü yüklenmemiş")}</span>`}
     </div>`;
+  }
+
+  function MenuTahtasi({ tarih }) {
+    return html`<div class="ym-menu-tahtasi"><div class="ym-menu-tahtasi-ogunler">
+      ${Y.MENULU.map((o) => html`<${MenuKutusu} key=${tarih + o.id} tarih=${tarih} ogun=${o.id} genislik=${360} gunluk />`)}
+    </div></div>`;
   }
 
   /* ---------------- Gün penceresi: adetler, not, menüler ---------------- */
@@ -538,7 +542,7 @@
         </div>
         <div class="tz-sutun">
           <${K.Kart} baslik=${cevir("Bugünün menüsü")} sag=${html`<a href="#/menu" style="color:var(--ana)">${cevir("Ayın menüsü →")}</a>`}>
-            <div class="ym-menuler">${Y.MENULU.map((o) => html`<${MenuKutusu} key=${o.id} tarih=${bg} ogun=${o.id} genislik=${200} />`)}</div>
+            <${MenuTahtasi} tarih=${bg} />
           <//>
           <${K.Kart} baslik=${`${yarin === gunEkle(bg, 1) ? cevir('Yarın', 'Tomorrow') : Y.gunAdi(yarin)} · ${kisaTarih(yarin)}`}>
             <div class="ym-menuler">${Y.MENULU.map((o) => html`<${MenuKutusu} key=${o.id} tarih=${yarin} ogun=${o.id} genislik=${200} />`)}</div>
@@ -705,7 +709,7 @@
           <div class="s6"><button class="d" onClick=${() => K.ac(PersonelYemekFormu, { tarih: sahaTarihi(), tur: 'kafe' })}><${Ikon} ad="kahve" />${cevir('Kafe siparişi', 'Café order')}</button></div>
         </div><//>`}
       <div class="ym-personel-bugun">
-        ${Y.MENULU.map((o) => html`<${MenuKutusu} key=${bg + o.id} tarih=${bg} ogun=${o.id} gunluk genislik=${360} />`)}
+        <${MenuTahtasi} tarih=${bg} />
       </div>
       <section id="aylik-menu"><${MenuSayfasi} personel /></section>
     </main></div><${K.Katman} /><${NT.ui.GlobalKatman} />`;

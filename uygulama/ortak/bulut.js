@@ -374,7 +374,8 @@
     async ekYaz(dosya, { gizli = false, talep = false, isFotografi = false, menu = false } = {}) {
       if (dosya.size > EK_SINIRI) throw new Error(`Dosya çok büyük (${Math.round(dosya.size / 1048576)} MB). En fazla 8 MB yüklenebilir.`);
       const uzanti = (dosya.name.match(/\.[a-z0-9]{1,5}$/i) || [''])[0].toLowerCase();
-      const ad = `${NT.c.uid(12)}${uzanti}`;
+      // Su belgeleri, ilgili sipariş veya fatura kaydedilmeden önce de Su yetkisine tabidir.
+      const ad = `${this.tablo === 'olaylar_su' ? 'su-' : ''}${NT.c.uid(12)}${uzanti}`;
       const bilgi = { dosya: ad, ad: dosya.name, tur: dosya.type || '', boyut: dosya.size };
       await istek(this.kod, 'ekler', { method: 'POST', govde: { ...bilgi, veri: await base64(dosya), ...(isFotografi ? { is_fotografi: true } : {}), ...((menu || this.tablo === 'olaylar_uretim') ? { personel_ortak: true } : {}), ...(gizli ? { gizli: true } : {}), ...(talep ? { talep: true } : {}) }, prefer: 'return=minimal', sure: 120000 });
       this.ekOnbellek.set(ad, dosya);

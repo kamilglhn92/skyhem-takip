@@ -13,6 +13,7 @@
   const P = NT.personel;
   const { c, adi } = P;
   const { bugun, uid, tarihYaz, onceYaz, ara } = NT.c;
+  const { personelAraciAcik } = NT.c;
   const b = NT.baglanti;
   const depo = () => b.depo;
   const cm = (tr, en, ...a) => c(tr, en).replace(/\{(\d+)\}/g, (_, i) => String(a[i] ?? ''));
@@ -480,7 +481,7 @@
       <${NT.ui.DetayBolumu} baslik=${c('Ayrıntı', 'Details')} ikon=${tur.ikon} alanlar=${alanlar} belgeler=${[[c('Fotoğraf', 'Photo'), t.foto], yonetimde && [c('Rapor', 'Sick note'), t.rapor]].filter(Boolean)} />
       ${t.tur==='izin' && html`<${NT.ui.DetayBolumu} baslik="FR-034" ikon="liste" alanlar=${[[c('Bölüm','Department'),t.bolum||'—'],[c('Pozisyon','Position'),t.pozisyon||'—'],[c('İşbaşı tarihi','Return to work'),t.isbasi?tarihYaz(t.isbasi):'—']]} />
         ${P.izinEksikleri(t).length>0 && html`<p class="uyari-kutu">${c('Form eksik; onaylanamaz', 'Incomplete form; approval blocked')}: ${P.izinEksikleri(t).map((x)=>NT.dil.t(x)).join(', ')}</p>`}
-        ${t.sahip===b.kullanici && t.durum==='bekliyor' && html`<button class="d" onClick=${()=>{kapat();K.ac(IzinFormu,{talep:t});}}>${c('İzin bilgilerini düzenle','Edit leave details')}</button>`}
+        ${personelAraciAcik('izin') && t.sahip===b.kullanici && t.durum==='bekliyor' && html`<button class="d" onClick=${()=>{kapat();K.ac(IzinFormu,{talep:t});}}>${c('İzin bilgilerini düzenle','Edit leave details')}</button>`}
         ${yonetimde && onayYetkilisi() && ['onaylandi','reddedildi'].includes(t.durum) && html`<button class="d" disabled=${P.izinEksikleri(t).length>0} onClick=${()=>P.izinYazdir(t)}><${Ikon} ad="yazici" />${c('FR-034 yazdır · İK ve personel','Print FR-034 · HR and employee')}</button>`}`}
       ${izinDurum && html`<div class="uyari-kutu bilgi"><${Ikon} ad="takvim" /><span>${cm('{0}: bu izin yılı hakkı {1} gün, kullanılan {2}, kalan {3}.', '{0}: entitlement {1} days this leave year, used {2}, left {3}.', t.sahip, izinDurum.hak, izinDurum.kullanilan, izinDurum.kalan)}</span></div>`}
       ${t.karar && html`<${NT.ui.DetayBolumu} baslik=${c('Karar', 'Decision')} ikon="daire_tik" alanlar=${[[c('Karar veren', 'Decided by'), t.karar.kim], [c('Tarih', 'Date'), tarihYaz(t.karar.tarih)], [c('Not', 'Note'), t.karar.not, true]]} />`}
@@ -553,18 +554,21 @@
     /* Sıra: her gün kullanılanlar önde (sekreter değerlendirmesi, 2026-11-13). */
     { id: 'numune', ad: 'Numune Takip', en: 'Sample Tracking', alt: 'Stok, sayım, şişe girişi, dolum', altEn: 'Stock, stocktake, bottle intake, filling', ikon: 'dolum',
       not: ['Sayım değişiklikleri yönetim stokuna da yansır.', 'Stocktake changes also appear in management’s stock view.'],
-      ac: () => { location.href = NT.c.adres('numune', { kullanici: b.kullanici }) + '&gorunum=personel'; } },
-    { id: 'dolumEmirleri', ad: 'Dolum iş emirleri', en: 'Filling orders', alt: 'Açık dolum emirleri ve ambalaj dolumu', altEn: 'Open filling orders and container filling', ikon: 'dolum',
+      ac: () => {
+        const yonetim = NT.c.hesap()?.rol === 'yonetici' && NT.c.modulYetki('numune') === 'tam';
+        location.href = NT.c.adres('numune', { kullanici: b.kullanici }) + (yonetim ? '' : '&gorunum=personel');
+      } },
+    { id: 'dolumEmirleri', arac: 'dolum', ad: 'Dolum iş emirleri', en: 'Filling orders', alt: 'Açık dolum emirleri ve ambalaj dolumu', altEn: 'Open filling orders and container filling', ikon: 'dolum',
       ac: () => { location.href = NT.c.adres('uretimstok', { kullanici:b.kullanici }) + '#/emirler'; } },
     { id: 'yemek', ad: 'Yemek menüsü', en: 'Meal menu', alt: 'Menü, ek Desbaş yemeği ve kafe siparişi', altEn: 'Menu, extra Desbaş meals and café orders', ikon: 'yemek',
       ac: () => { location.href = NT.c.adres('yemek', { kullanici: b.kullanici }) + '&gorunum=personel'; } },
     /* Yönetim › Yoklama ile aynı kayıt ve kurallar; kişi yalnız kendi yoklamasını görür ve girer (sekreter kararı, 2026-11-17). */
-    { id: 'yoklama', ad: 'Yoklama', en: 'Attendance', alt: 'İzin, rapor ve fazla mesai kayıtlarım', altEn: 'My leave, sick leave and overtime records', ikon: 'takvim',
+    { id: 'yoklama', arac: 'yoklama', ad: 'Yoklama', en: 'Attendance', alt: 'İzin, rapor ve fazla mesai kayıtlarım', altEn: 'My leave, sick leave and overtime records', ikon: 'takvim',
       ac: () => { location.href = NT.c.adres('yoklama', { kullanici: b.kullanici }) + '&gorunum=personel'; } },
     { id: 'malzeme', ad: 'Malzeme isteği', en: 'Material request', alt: 'Eldiven, KKD, sarf', altEn: 'Gloves, PPE, supplies', ikon: 'kutu', ac: () => K.ac(MalzemeFormu) },
     { id: 'ariza', ad: 'Arıza bildir', en: 'Report a fault', alt: 'Fotoğrafla, yerinden', altEn: 'With a photo, on the spot', ikon: 'ayar', ac: () => K.ac(ArizaFormu) },
     { id: 'ramak', ad: 'Ramak kala', en: 'Near miss', alt: 'İsimsiz gönderilebilir', altEn: 'Can be anonymous', ikon: 'uyari', ac: () => K.ac(BildirimFormu, { ramak: true }) },
-    { id: 'izin', ad: 'İzin talebi', en: 'Leave request', alt: 'Yıllık, mazeret, rapor', altEn: 'Annual, excused, sick', ikon: 'takvim', ac: () => K.ac(IzinFormu) },
+    { id: 'izin', arac: 'izin', ad: 'İzin talebi', en: 'Leave request', alt: 'Yıllık, mazeret, rapor', altEn: 'Annual, excused, sick', ikon: 'takvim', ac: () => K.ac(IzinFormu) },
     { id: 'oneri', ad: 'Öneri / şikâyet', en: 'Suggestion / complaint', alt: 'İsimsiz gönderilebilir', altEn: 'Can be anonymous', ikon: 'bilgi', ac: () => K.ac(BildirimFormu, {}) },
     { id: 'diger', ad: 'Genel talep', en: 'Other request', alt: 'Satın alma, abonelik, eğitim…', altEn: 'Purchases, subscriptions, training…', ikon: 'liste', ac: () => K.ac(GenelTalepFormu) },
   ];
@@ -679,7 +683,7 @@
     const sinir = P.gunEkle(bg, -14);
     const ac = (anahtar, B, props) => () => { gorulduYaz(anahtar); K.ac(B, props); };
     const isler = [];
-    if (emirler.length) isler.push({ id: 'emir', ikon: 'dolum', sinif: 'is', metin: cm('{0} iş emri seni bekliyor', '{0} work order(s) waiting for you', emirler.length),
+    if (personelAraciAcik('dolum') && emirler.length) isler.push({ id: 'emir', ikon: 'dolum', sinif: 'is', metin: cm('{0} iş emri seni bekliyor', '{0} work order(s) waiting for you', emirler.length),
       fn: () => { location.href = NT.c.adres('numune', { kullanici: b.kullanici }) + '&gorunum=personel#/isemirleri'; } });
     for (const t of P.benimTaleplerim(d, b.kullanici)) {
       if (t.durum === 'bekliyor' || !t.karar || (t.karar.tarih || '') < sinir) continue;
@@ -716,7 +720,7 @@
       }).sort((a, x) => ((x.tarih || '') > (a.tarih || '') ? 1 : -1));
     if (duyurular.length === 1) isler.push({ id: 'duyuru', ikon: 'bilgi', sinif: 'duyuru', metin: cm('Duyuru: {0}', 'Notice: {0}', duyuruYazi(duyurular[0].baslik)), fn: ac('duyuru:' + duyurular[0].id, DuyuruDetay, { duyuru: duyurular[0] }) });
     else if (duyurular.length) isler.push({ id: 'duyuru', ikon: 'bilgi', sinif: 'duyuru', metin: cm('{0} yeni duyuru', '{0} new notices', duyurular.length), fn: () => K.ac(DuyuruListesi, { liste: duyurular }) });
-    const yakin = P.benimTaleplerim(d, b.kullanici).find((t) => t.tur === 'izin' && t.durum === 'onaylandi' && t.bas >= bg && t.bas <= P.gunEkle(bg, 7));
+    const yakin = personelAraciAcik('izin') && P.benimTaleplerim(d, b.kullanici).find((t) => t.tur === 'izin' && t.durum === 'onaylandi' && t.bas >= bg && t.bas <= P.gunEkle(bg, 7));
     if (yakin) isler.push({ id: 'izin', ikon: 'takvim', sinif: 'bilgi', metin: cm('{0} {1} tarihinde başlıyor', 'Your {0} starts on {1}', adi(P.izinTuru(yakin.izinTur)), tarihYaz(yakin.bas)), fn: () => K.ac(TalepDetay, { talep: yakin }) });
     return html`<div class="pn-dikkat" role="status">
       ${isler.length ? html`<span class="pn-dikkat-bas"><${Ikon} ad="uyari" boyut=${15} />${c('Seni bekleyen', 'Waiting for you')} ${isler.length}</span>
@@ -748,10 +752,11 @@
     const benim = P.benimTaleplerim(d, b.kullanici);
     const bildirimler = benimBildirimlerim(d);
     const acik = benim.filter((t) => t.durum === 'bekliyor').length;
-    const izin = P.izinDurumu(d, b.kullanici);
+    const izinAcik = personelAraciAcik('izin');
+    const izin = izinAcik && P.izinDurumu(d, b.kullanici);
     const talepOzeti = (tur) => kartKayitOzeti(d, 'talep', benim.find((x) => x.tur === tur), P.TALEP_DURUM, c('Henüz talep yok', 'No requests yet'));
     const bildirimOzeti = (kayit) => kartKayitOzeti(d, 'bildirim', kayit, P.BILDIRIM_DURUM, c('Henüz bildirim yok', 'No reports yet'));
-    const stokDeposu = useModulDeposu('uretimstok');
+    const stokDeposu = useModulDeposu('uretimstok', personelAraciAcik('dolum'));
     const dolumSayisi = stokDeposu ? NT.stokAkisi.emirler(stokDeposu).length : 0;
     const kartOzetleri = {
       dolumEmirleri: modulDurumu(stokDeposu) || (dolumSayisi ? cm('{0} açık iş emri', '{0} open work order(s)', dolumSayisi) : c('Açık dolum emri yok')),
@@ -767,11 +772,11 @@
     };
     return html`
       <div class="pn-serit">
-        <a href="#/profil" style=${{ '--i': 0 }}><small>${c('Kalan yıllık izin (test)', 'Annual leave left (test)')}</small><b>${izin ? cm('{0} gün', '{0} days', izin.kalan) : '—'}</b></a>
+        ${izinAcik && html`<a href="#/profil" style=${{ '--i': 0 }}><small>${c('Kalan yıllık izin (test)', 'Annual leave left (test)')}</small><b>${izin ? cm('{0} gün', '{0} days', izin.kalan) : '—'}</b></a>`}
         <a href="#/taleplerim" style=${{ '--i': 1 }}><small>${c('Açık taleplerim', 'Open requests')}</small><b>${acik}</b></a>
       </div>
       <div class="pn-ana-izgara">
-      <div class="pn-kartlar">${KARTLAR.map((k, i) => html`<button key=${k.id} style=${{ '--i': i + 2 }} class=${'pn-kart pn-k-' + k.id + (k.not || k.id === 'yemek' ? ' pn-kart-notlu' : '')} onClick=${k.ac}>
+      <div class="pn-kartlar">${KARTLAR.filter((k) => !k.arac || personelAraciAcik(k.arac)).map((k, i) => html`<button key=${k.id} style=${{ '--i': i + 2 }} class=${'pn-kart pn-k-' + k.id + (k.not || k.id === 'yemek' ? ' pn-kart-notlu' : '')} onClick=${k.ac}>
         <span class="pn-kart-gorsel" aria-hidden="true"><${Ikon} ad=${k.ikon} boyut=${30} /></span>
         <span class="pn-kart-metin"><b>${c(k.ad, k.en)}</b><small>${c(k.alt, k.altEn)}</small></span>
         <span class="pn-kart-alt">
@@ -824,7 +829,7 @@
   function Profil() {
     const d = depo();
     const k = P.kisiBul(d, b.kullanici);
-    const izin = P.izinDurumu(d, b.kullanici);
+    const izin = personelAraciAcik('izin') && P.izinDurumu(d, b.kullanici);
     return html`<div class="pn-sayfa-bas"><h1>${c('Profil', 'Profile')}</h1></div>
       <section class="pn-bolum pn-profil"><${Avatar} ad=${b.kullanici} /><div><b>${b.kullanici}</b><small>${c('Personel', 'Staff')}${k && k.iseBaslama ? ' · ' + cm('İşe başlama {0}', 'Joined {0}', tarihYaz(k.iseBaslama)) : ''}</small></div></section>
       ${izin && html`<section class="pn-bolum"><h2>${c('Yıllık izin', 'Annual leave')}</h2>
@@ -979,11 +984,13 @@
   function YonetimTaleplerim() {
     const d = depo();
     const benim = P.benimTaleplerim(d, b.kullanici);
-    return html`<${K.Selam} baslik=${c('Taleplerim', 'My requests')} sag=${html`<button class="d ana-d" onClick=${() => K.ac(IzinFormu)}><${Ikon} ad="takvim" />${c('İzin talebi', 'Leave request')}</button>
+    return html`<${K.Selam} baslik=${c('Taleplerim', 'My requests')} sag=${html`${personelAraciAcik('izin') && html`<button class="d ana-d" onClick=${() => K.ac(IzinFormu)}><${Ikon} ad="takvim" />${c('İzin talebi', 'Leave request')}</button>`}
         <button class="d" onClick=${() => K.ac(MalzemeFormu)}><${Ikon} ad="kutu" />${c('Malzeme isteği', 'Material request')}</button>
         <button class="d" onClick=${() => K.ac(GenelTalepFormu)}><${Ikon} ad="liste" />${c('Genel talep', 'Other request')}</button>`}>
         ${kendiKaydi() ? c('Talepleriniz onaya düşmeden doğrudan kayda işlenir.', 'Your requests are recorded directly, without approval.')
-          : c('İzin ve malzeme taleplerinizi buradan verin; kararı Farukcan Bey verir.', 'Submit your leave and material requests here; Farukcan Bey decides.')}<//>
+          : personelAraciAcik('izin')
+            ? c('İzin ve malzeme taleplerinizi buradan verin; kararı Farukcan Bey verir.', 'Submit your leave and material requests here; Farukcan Bey decides.')
+            : c('Malzeme ve genel taleplerinizi buradan verin.', 'Submit your material and other requests here.')}<//>
       <${K.Kart}><div class="kart-ic">${benim.length ? html`<ul class="pn-liste">${benim.map((t) => html`<${TalepSatiri} key=${t.id} t=${t} />`)}</ul>`
         : html`<${BosDurum} ikon="liste" baslik=${c('Henüz talebiniz yok', 'No requests yet')} />`}</div><//>`;
   }

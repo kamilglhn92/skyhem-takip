@@ -362,8 +362,12 @@
     return stok(depo).dolu.get(anahtar(urun, parti, ambalaj))?.mevcut ?? 0;
   }
 
-  const emirAcabilir = (ad) => NT.c.hesap?.() ? !!(NT.c.hesap().mimar || NT.c.hesap().onay) : ['kamil', 'kamil gülhan', 'farukcan', 'farukcan bey', 'farukcan biçer']
-    .includes(NT.c.kucuk(String(ad || '').normalize('NFC').trim().replace(/\s+/g, ' ')));
+  function emirAcabilir(ad) {
+    const h = NT.c.hesap?.();
+    if (h) return !!(h.mimar || h.onay || (h.rol === 'yonetici' && h.yetki?.numune === 'tam'));
+    return ['kamil', 'kamil gülhan', 'farukcan', 'farukcan bey', 'farukcan biçer']
+      .includes(NT.c.kucuk(String(ad || '').normalize('NFC').trim().replace(/\s+/g, ' ')));
+  }
   const kalemAnahtari = (k) => anahtar(k.urun, k.parti, k.ambalaj);
   const emirAcik = (e) => e.durum === 'bekliyor' || e.durum === 'ustlenildi';
   const emirRezerve = (e) => !e.sevkId && !e.ayirmaKaldirildi && !e.dolumSilindi && e.durum !== 'iptal' &&
@@ -405,7 +409,7 @@
       const hata = (tr, en) => { throw new Error(NT.dil.t(tr, en)); };
       const yaz = (v) => [{ c: 'isemri', k: id, v }];
       if (islem === 'ac') {
-        if (!emirAcabilir(d.kullanici)) hata('İş emrini yalnız Kamil, Farukcan Bey ve Baturhan Bey açabilir.', 'Only Kamil, Farukcan Bey and Baturhan Bey can create work orders.');
+        if (!emirAcabilir(d.kullanici)) hata('İş emri açma yetkiniz yok.', 'You do not have permission to create work orders.');
         if (e) return [];
         const satirlar = (veri.kalemler?.length ? veri.kalemler : [veri])
           .map((x) => ({ tur: x.tur || veri.tur, urun: x.urun, parti: String(x.parti || '').trim(), ambalaj: x.ambalaj, adet: x.adet }));
@@ -444,6 +448,9 @@
         return satirlar.map((k, i) => ({ c: 'isemri', k: i ? `${id}-${i + 1}` : id, v: { ...k, ...ortak, no: i ? `${no}/${i + 1}` : no, sira: i + 1 } }));
       }
       if (!e || e._silindi) hata('İş emri bulunamadı.', 'Work order not found.');
+      if (['ustlen', 'tamamla'].includes(islem) && NT.c.personelAraciAcik?.('dolum') === false) {
+        hata('İş emrini üstlenme ve tamamlama yetkiniz yok.', 'You do not have permission to claim or complete work orders.');
+      }
       if (islem === 'ayirmayiKaldir' && e.durum === 'tamamlandi' && emirRezerve(e)) return yaz({ ayirmaKaldirildi: true });
       const grup = grupSatirlari(d, emirGrubu(e));
       const acikSatirlar = grup.filter(emirAcik);

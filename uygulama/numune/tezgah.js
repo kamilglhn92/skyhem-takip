@@ -683,7 +683,8 @@
     const [mesgul, setMesgul] = useState(false);
     const acik = satirlar.filter(H.emirAcik);
     const hazir = satirlar.filter(H.emirSevkeHazir);
-    const benim = (x) => !personelSunumu || x.ustlenen === b.kullanici;
+    const uygulayabilir = NT.c.personelAraciAcik('dolum');
+    const benim = (x) => uygulayabilir && (!personelSunumu || x.ustlenen === b.kullanici);
     const hazirlanacak = acik.filter((x) => x.tur === 'hazirla' && x.durum === 'ustlenildi' && benim(x));
     const turler = [...new Set(satirlar.map((x) => x.tur))];
     const emirDurumu = satirlar.every((x) => x.durum === 'iptal') ? satirDurumu(d, e) : cevir('Kapandı', 'Closed');
@@ -722,7 +723,7 @@
       </p>
       ${g.gorseller.length > 0 && html`<div class="tz-emir-gorseller"><${NT.ui.DetayEkleri} ekler=${g.gorseller} /></div>`}
       <div class="alt">
-        ${acik.some((x) => x.durum === 'bekliyor') && html`<button class="d ana-d kucuk-d" disabled=${mesgul} onClick=${() => isle('ustlen')}>${cevir('Üstlen', 'Claim')}</button>`}
+        ${uygulayabilir && acik.some((x) => x.durum === 'bekliyor') && html`<button class="d ana-d kucuk-d" disabled=${mesgul} onClick=${() => isle('ustlen')}>${cevir('Üstlen', 'Claim')}</button>`}
         ${hazirlanacak.length > 0 && html`<button class="d ana-d kucuk-d" onClick=${() => F.ac(HazirlamaTamamla, { ids: hazirlanacak.map((x) => x.id) })}>${cevir('Hazırlamayı tamamla', 'Complete preparation')}</button>`}
         ${!personelSunumu && hazir.length > 0 && !e.sevkId && html`<button class="d ana-d kucuk-d" onClick=${() => sihirbazAc(GonderSihirbazi, { emir: hazir[0], emirler: hazir })}>${cevir('Gönderi oluştur', 'Create shipment')}</button>`}
         ${!personelSunumu && sevk && !sevk._silindi && html`<button class="d kucuk-d" onClick=${() => F.ac(GonderiDetayi, { s: sevk })}>${sevk.no}${sevk.iptal ? ' · ' + cevir('İptal edildi') : ''}</button>`}

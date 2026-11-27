@@ -149,6 +149,8 @@
   const hesap = () => etkinHesap(gercekHesap());
   /* Modülün kişiye özel yetkisi ('' = rolün verdiği). */
   const modulYetki = (modul) => { const h = hesap(); return (h && h.yetki && h.yetki[modul]) || ''; };
+  // Cihaz görünümü değişse de hesaba atanmış Personel aracı kısıtı geçerlidir.
+  const personelAraciAcik = (arac) => gercekHesap()?.yetki['personel_' + arac] !== 'yok';
   /* Personel rolü (mimar değilse): yalnız Personel ve Üretim panelleri; Numune, Yemek, Yoklama personel görünümünde açılır. */
   const personelRolu = () => salPersonel(hesap());
   /* Sunucunun personel saydığı hesap (cihaz görünümü hesaba katılmaz). Sunucuda yalnız personele veri döndüren görünümler
@@ -163,6 +165,6 @@
     return q.get('gorunum') === 'personel' || personelRolu() || (!!modul && modulYetki(modul) === 'personel');
   }
 
-  NT.c = { hesap, gercekHesap, etkinHesap, hesapYap, modulYetki, personelRolu, sunucudaPersonel, personelDuzeyi, personelGorunumu, cihazPersonel, cihazGorunumuAyarla, gorunumSecilebilir,
+  NT.c = { hesap, gercekHesap, etkinHesap, hesapYap, modulYetki, personelAraciAcik, personelRolu, sunucudaPersonel, personelDuzeyi, personelGorunumu, cihazPersonel, cihazGorunumuAyarla, gorunumSecilebilir,
     sunumKapali, surumYaz, adres, uid, bugun, gunEkle, gunFarki, tarihYaz, zamanYaz, onceYaz, kucuk, trSirala, ara, sayi, adetYaz, basHarfler, csv, indir, AYLAR };
 })(typeof window !== 'undefined' ? window : globalThis);

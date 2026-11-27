@@ -834,6 +834,40 @@
   }
 
   /* ---------------- Rapor ---------------- */
+  function RaporSevkiyatKarti({ kalem: x }) {
+    const teslim = x.s.durum === 'Teslim edildi';
+    return html`<li><button type="button" class="st-rapor-sevkiyat" onClick=${() => sevkAc(x.s)}>
+      <span class="st-rapor-ambalaj-resmi" aria-hidden="true"><${AmbalajCizimi} tur=${x.k.ambalaj} boyut=${0.82} /></span>
+      <span class="st-rapor-kalem-icerik">
+        <span class="st-rapor-kalem-kimlik"><span class="st-rapor-kod">${x.s.no}</span><span class=${'st-rapor-durum' + (teslim ? ' teslim' : '')}>${cevir(x.s.durum)}</span></span>
+        <strong class="st-rapor-firma">${x.s.firma}</strong>
+        ${x.s.ulke && x.s.ulke !== 'Türkiye' && html`<span class="st-rapor-ulke">${NT.dil.ulkeYaz(x.s.ulke)}</span>`}
+        <span class="st-rapor-kalem-urun"><span>${x.k.urun}</span><span class="parti">${S.partiYazi(x.k, true) || cevir("Partisiz")}</span><span class="st-rapor-ambalaj-adet">${x.k.adet} × ${cevir(x.k.ambalaj)}</span></span>
+      </span>
+      <span class="st-rapor-kalem-net"><small>${cevir('Net ağırlık', 'Net weight', 'Вес нетто')}</small><b>${K.sayiYaz(x.net)} <span>kg</span></b>${x.tutar ? html`<span class="st-rapor-kalem-tutar">${paraYaz(x.tutar, x.para)}</span>` : ''}</span>
+      <span class="st-rapor-ac" aria-hidden="true"><${Ikon} ad="ok" boyut=${15} /></span>
+    </button></li>`;
+  }
+
+  function RaporDagilim({ baslik, ikon, sinif, satirlar, toplam }) {
+    const yuzde = new Intl.NumberFormat(NT.dil.yerel(), { style: 'percent', maximumFractionDigits: 1 });
+    const satir = ([ad, net]) => {
+      const pay = toplam > 0 ? Math.max(0, Math.min(net / toplam, 1)) : 0;
+      return html`<li class="st-rapor-dagilim-kalem" key=${ad}>
+        <span class="st-rapor-dagilim-ad">${ad}</span><b>${kg(net)}</b>
+        <span class="st-rapor-cubuk" aria-hidden="true"><span style=${{ width: `${pay * 100}%` }} /></span><small>${yuzde.format(pay)}</small>
+      </li>`;
+    };
+    return html`<section class=${'st-rapor-dagilim ' + sinif}>
+      <div class="st-rapor-dagilim-bas"><span class="st-rapor-dagilim-ikon"><${Ikon} ad=${ikon} boyut=${17} /></span><h3>${cevir(baslik)}</h3></div>
+      <ul class="st-rapor-dagilim-liste">${satirlar.slice(0, 4).map(satir)}</ul>
+      ${satirlar.length > 4 && html`<details class="st-rapor-dagilim-diger"><summary>
+        <span class="daha-fazla">${cevir('Tümünü göster', 'Show all', 'Показать все')} (${satirlar.length})</span>
+        <span class="daha-az">${cevir('Daha az göster', 'Show less', 'Показать меньше')}</span><${Ikon} ad="asagi" boyut=${14} />
+      </summary><ul class="st-rapor-dagilim-liste">${satirlar.slice(4).map(satir)}</ul></details>`}
+    </section>`;
+  }
+
   function Rapor() {
     const d = depo();
     const bg = bugun();
@@ -845,34 +879,47 @@
     const tutarlar = {};
     for (const x of satirlar) if (x.tutar) tutarlar[x.para || '₺'] = (tutarlar[x.para || '₺'] || 0) + x.tutar;
     const sevkSay = new Set(satirlar.map((x) => x.s.id)).size;
-    const grup = (fn) => { const m = new Map(); for (const x of satirlar) m.set(fn(x), (m.get(fn(x)) || 0) + x.net); return [...m.entries()].sort((a, b2) => b2[1] - a[1]); };
+    const sirala = (m) => [...m.entries()].sort((a, b) => b[1] - a[1]);
+    const gunler = new Map(), musteriNet = new Map(), partiNet = new Map(), ambalajNet = new Map();
+    const topla = (m, ad, net) => m.set(ad, (m.get(ad) || 0) + net);
+    for (const x of satirlar) {
+      if (!gunler.has(x.tarih)) gunler.set(x.tarih, []);
+      gunler.get(x.tarih).push(x);
+      topla(musteriNet, x.s.firma, x.net);
+      topla(ambalajNet, cevir(x.k.ambalaj), x.net);
+      for (const p of S.kalemPartileri(x.k)) topla(partiNet, `${x.k.urun} · ${p.parti || cevir('Partisiz')}`, p.net);
+    }
     const musteriler = [...new Set(d.kayitlar('sevk').map((x) => x.firma))].sort(trSirala);
     return html`<${K.Selam} baslik=${cevir("Satış raporu")} sag=${html`<button class="d ana-d" onClick=${() => excelRapor(satirlar, f)}><${Ikon} ad="indir" boyut=${15} />${cevir("Excel’e aktar")}</button>`}>
         ${cevir("Yola çıkmış ve teslim edilmiş sevkiyatlar, sevk tarihine göre.")}<//>
-      <div class="tz-cipler">
+      <div class="tz-cipler st-rapor-suzgecler">
         <select class="girdi kisa" value=${f.yil} onChange=${s('yil')}><option value="">${cevir("Tüm yıllar")}</option>${yillar.map((y) => html`<option value=${y}>${y}</option>`)}</select>
         <select class="girdi kisa" value=${f.ay} onChange=${s('ay')}><option value="">${cevir("Tüm aylar")}</option>${AYLAR.map((a, i) => html`<option value=${i + 1}>${cevir(AY_TAM[i])}</option>`)}</select>
         <select class="girdi kisa" value=${f.musteri} onChange=${s('musteri')}><option value="">${cevir("Tüm müşteriler")}</option>${musteriler.map((m) => html`<option value=${m}>${m}</option>`)}</select>
         <select class="girdi kisa" value=${f.urun} onChange=${s('urun')}><option value="">${cevir("Tüm ürünler")}</option>${S.urunler(d).map((u) => html`<option value=${u}>${u}</option>`)}</select>
       </div>
-      <div class="kpi-sira">
-        <${K.Kpi} vurgu ad="Toplam net" deger=${ton(toplam)} birim="ton" alt=${kg(toplam)} />
-        <${K.Kpi} ad="Sevkiyat" deger=${sevkSay} alt=${NT.dil.m("{0} kalem", satirlar.length)} />
-        <${K.Kpi} ad="Müşteri" deger=${new Set(satirlar.map((x) => x.s.firma)).size} />
-        <${K.Kpi} ad="Tutar (fiyat girilenler)" deger=${Object.keys(tutarlar).length ? Object.entries(tutarlar).map(([p, t]) => paraYaz(t, p)).join(' + ') : '—'} />
-      </div>
-      <div class="tz-izgara">
-        <${K.Kart} baslik=${cevir("Sevkiyat kalemleri")}>
-          ${satirlar.length ? html`<div class="tablo-kap"><table class="tablo"><thead><tr><th>${cevir("Tarih")}</th><th>${NT.dil.t("No")}</th><th>${cevir("Müşteri")}</th><th>${cevir("Ürün / parti")}</th><th>${cevir("Ambalaj")}</th><th class="sag">${NT.dil.t("Net")}</th><th class="sag">${cevir("Tutar")}</th></tr></thead><tbody>
-            ${satirlar.map((x) => html`<tr class="tik" onClick=${() => sevkAc(x.s)}><td>${tarihYaz(x.tarih)}</td><td><span class="etiket-kod">${x.s.no}</span></td><td>${x.s.firma}${x.s.ulke && x.s.ulke !== 'Türkiye' ? html`<div class="soluk kucuk">${NT.dil.ulkeYaz(x.s.ulke)}</div>` : ''}</td>
-              <td>${x.k.urun} <span class="parti">${S.partiYazi(x.k, true) || cevir("Partisiz")}</span></td><td>${x.k.adet} × ${cevir(x.k.ambalaj)}</td><td class="sag sayi">${kg(x.net)}</td><td class="sag sayi">${x.tutar ? paraYaz(x.tutar, x.para) : html`<span class="soluk">—</span>`}</td></tr>`)}
-            <tr><td colspan="5"><b>${cevir("Toplam")}</b></td><td class="sag sayi"><b>${kg(toplam)}</b></td><td></td></tr>
-          </tbody></table></div>` : html`<p class="soluk" style="margin:0">${cevir("Bu süzgeçte satış yok.")}</p>`}
-        <//>
-        <div class="tz-sutun">
-          <${K.Kart} baslik=${cevir("Müşteriye göre")}>${grup((x) => x.s.firma).map(([a, n]) => html`<div class="st-grup"><span>${a}</span><b>${kg(n)}</b></div>`)}<//>
-          <${K.Kart} baslik=${cevir("Ürün ve partiye göre")}>${(() => { const m = new Map(); for (const x of satirlar) for (const p of S.kalemPartileri(x.k)) { const a = `${x.k.urun} · ${p.parti || 'Partisiz'}`; m.set(a, (m.get(a) || 0) + p.net); } return [...m.entries()].sort((a, b2) => b2[1] - a[1]); })().map(([a, n]) => html`<div class="st-grup"><span>${a}</span><b>${kg(n)}</b></div>`)}<//>
-          <${K.Kart} baslik=${cevir("Ambalaja göre")}>${grup((x) => x.k.ambalaj).map(([a, n]) => html`<div class="st-grup"><span style="display:flex;align-items:center;gap:8px"><${AmbalajCizimi} tur=${a} boyut=${0.55} />${cevir(a)}</span><b>${kg(n)}</b></div>`)}<//>
+      <div class="st-rapor">
+        <div class="st-rapor-pano">
+          <section class="st-rapor-kalemleri" aria-labelledby="st-rapor-kalem-baslik">
+            <div class="st-rapor-vurgu">
+              <div class="st-rapor-vurgu-bas"><div><span class="st-rapor-vurgu-ikon"><${Ikon} ad="sevk" boyut=${21} /></span><h2 id="st-rapor-kalem-baslik">${cevir("Sevkiyat kalemleri")}</h2></div>
+                <div class="st-rapor-vurgu-net"><small>${cevir('Toplam net')}</small><b>${ton(toplam)} <span>${cevir('ton')}</span></b><span>${kg(toplam)}</span></div></div>
+              <dl class="st-rapor-vurgu-ozet">
+                <div><dt>${cevir('Sevkiyat')}</dt><dd>${sevkSay} <small>· ${NT.dil.m('{0} kalem', satirlar.length)}</small></dd></div>
+                <div><dt>${cevir('Müşteri')}</dt><dd>${musteriNet.size}</dd></div>
+                <div><dt>${cevir('Tutar (fiyat girilenler)')}</dt><dd>${Object.entries(tutarlar).map(([p, tutar]) => paraYaz(tutar, p)).join(' + ') || '—'}</dd></div>
+              </dl>
+            </div>
+            ${gunler.size ? html`<div class="st-rapor-akis">${[...gunler].map(([tarih, kalemler]) => html`
+              <div class="st-rapor-gun" key=${tarih}><h3><time dateTime=${tarih}>${tarihYaz(tarih)}</time></h3>
+                <ul>${kalemler.map((x, i) => html`<${RaporSevkiyatKarti} key=${`${x.s.id}:${i}`} kalem=${x} />`)}</ul></div>`)}</div>`
+              : html`<p class="st-rapor-bos soluk">${cevir("Bu süzgeçte satış yok.")}</p>`}
+          </section>
+          ${satirlar.length > 0 && html`<aside class="st-rapor-ozetler" aria-label=${cevir('Net ağırlık dağılımı', 'Net weight breakdown', 'Распределение веса нетто')}>
+            <${RaporDagilim} baslik="Müşteriye göre" ikon="bina" sinif="musteri" satirlar=${sirala(musteriNet)} toplam=${toplam} />
+            <${RaporDagilim} baslik="Ürün ve partiye göre" ikon="stok" sinif="parti-dagilimi" satirlar=${sirala(partiNet)} toplam=${toplam} />
+            <${RaporDagilim} baslik="Ambalaja göre" ikon="kutu" sinif="ambalaj-dagilimi" satirlar=${sirala(ambalajNet)} toplam=${toplam} />
+          </aside>`}
         </div>
       </div>`;
   }
