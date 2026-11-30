@@ -9,9 +9,9 @@
   const { Ikon, Modal, BosDurum, bildir } = NT.ui;
   const { t: c, m } = NT.dil;
   const { uid, bugun, tarihYaz, ara } = NT.c;
-  const turlar = { giris: 'Stok girişi', aktar: 'İsotanka aktarım', tuketim: 'Hammadde tüketimi', dolum: 'Ambalaj dolumu',
+  const turlar = { giris: 'Stok girişi', aktar: 'İsotanka aktarım', tuketim: 'Hammadde tüketimi', dolum: 'Ambalaj dolumu', ibc_dolum: 'Ambalaj dolumu',
     bos_giris: 'Boş ambalaj girişi', acilis_ibc: 'Dolu ambalaj açılışı', ayir: 'Siparişe ayırma', birak: 'Ayırmayı kaldırma', sevk: 'Sevk çıkışı', sayim: 'Sayım düzeltmesi',
-    kirli_giris: 'Kirli boş ambalaj girişi', kirlendi: 'Kirli olarak ayrıldı', yikandi: 'Yıkandı' };
+    kirli_giris: 'Kirli boş ambalaj girişi', kirlendi: 'Kirli olarak ayrıldı', yikandi: 'Yıkandı', atik: 'Atığa ayrıldı' };
   const durumlar = { serbest: 'Serbest', ayrildi: 'Siparişe ayrıldı', sevk: 'Sevk edildi' };
   const kgDegeri = (g) => (g / 1000).toLocaleString(NT.dil.yerel(), { maximumFractionDigits: 3 });
   const kg = (g) => kgDegeri(g) + ' kg';
@@ -117,6 +117,8 @@
       ${son && html`<div class="us-iki"><${Metin} ad="Ürün" deger=${f.urun} degis=${s('urun')} liste="us-urunler" />
         <datalist id="us-urunler">${S.urunler.map((u) => html`<option value=${u} />`)}</datalist>
         <${Sec} ad="Stok nerede?" liste=${[['isotank', 'İsotank'], ['uretim', 'Üretim çıkışı']]} deger=${f.tur} degis=${s('tur')} /></div>`}
+      ${son && f.acilis && html`<div class="us-bilgi us-kisayol" data-kisayol="dolu-acilis"><span>${c('Dolu IBC ve variller buradan değil, “Dolu ambalaj açılışı” ile girilir.')}</span>
+        ${dugme('Dolu ambalaj açılışı', 'arti', () => { kapat(); acilisIbcAc(); })}</div>`}
       <div class="us-iki">${!uretim && html`<${Metin} ad="İsotank numarası" deger=${f.yer} degis=${s('yer')} />`}
         <${Metin} ad=${coklu ? 'Tanktaki batch’ler' : (son ? 'Batch' : 'Lot numarası')} deger=${f.parti} degis=${s('parti')} />
       </div>
@@ -294,31 +296,49 @@
   }
   /* Kirli / yıkandı (İş 067): temiz boş ambalajı kirli rafa ayırır ya da yıkanan kirli ambalajı temize döndürür.
      IBC ve varil konum + adetle, isotank numarasıyla işlenir. Kirli ayırmada neden zorunludur; fareyle rafın üzerine gelince görünür. */
-  function TemizlikIslemi({ kapat, tip, tur = 'IBC', ilkKonum, no = '', adet: ilkAdet = '1' }) {
+  /* tip: kirlendi (temizden kirliye), yikandi (kirliden temize), atik (kirliden stok dışına; yalnız IBC/varil).
+     grup verilirse işlem o kirli nedeninin ambalajlarından düşer (aynı konumda bir kısmı yıkanıp bir kısmı atığa ayrılabilir). */
+  function TemizlikIslemi({ kapat, tip, tur = 'IBC', ilkKonum, no = '', adet: ilkAdet = '1', grup }) {
     const s = veri();
-    const yikama = tip === 'yikandi';
+    const kirliden = tip === 'yikandi' || tip === 'atik';
     const [ambalaj, setAmbalaj] = useState(tur);
     // Konum verilmediyse bu ambalajın gerçekten bulunduğu ilk konum önerilir.
     const [konum, setKonum] = useState(() => S.konumlar.includes(ilkKonum) ? ilkKonum
-      : S.konumlar.find((k) => ((yikama ? s.kirli : s.bos).get(tur + ':' + k)?.adet || 0) > 0) || S.konumlar[0]);
+      : S.konumlar.find((k) => ((kirliden ? s.kirli : s.bos).get(tur + ':' + k)?.adet || 0) > 0) || S.konumlar[0]);
     const [tank, setTank] = useState(no);
     const [adet, setAdet] = useState(String(ilkAdet));
     const [neden, setNeden] = useState('');
     const [tarih, setTarih] = useState(bugun());
     const isotank = ambalaj === 'İsotank';
-    const tanklar = [...(yikama ? s.kirli : s.bos).values()].filter((x) => x.ambalaj === 'İsotank');
-    const eldeki = isotank ? null : ((yikama ? s.kirli : s.bos).get(ambalaj + ':' + konum)?.adet || 0);
-    return html`<${KayitFormu} temizlik baslik=${yikama ? 'Yıkandı' : 'Kirli olarak ayır'} kapat=${kapat}
-      onay=${() => ({ tip, ambalaj, tarih, ...(isotank ? { numaralar: [S.kod(tank)] } : { konum, adet: Number(adet) }), ...(yikama ? {} : { neden: neden.trim() }) })}>
-      <${Sec} ad="Ambalaj" liste=${kapTurleri.map((t) => [t,t])} deger=${ambalaj} degis=${setAmbalaj} />
+    const tanklar = [...(kirliden ? s.kirli : s.bos).values()].filter((x) => x.ambalaj === 'İsotank');
+    const yer = (kirliden ? s.kirli : s.bos).get(ambalaj + ':' + konum);
+    const eldeki = isotank ? null : grup != null ? (yer?.notlar || []).filter((n) => n.neden === grup).reduce((t, n) => t + n.adet, 0) : (yer?.adet || 0);
+    const turler = tip === 'atik' ? kapTurleri.filter((t) => t !== 'İsotank') : kapTurleri;
+    return html`<${KayitFormu} temizlik baslik=${tip === 'atik' ? 'Atığa ayır' : tip === 'yikandi' ? 'Yıkandı' : 'Kirli olarak ayır'} kapat=${kapat}
+      onay=${() => ({ tip, ambalaj, tarih, ...(isotank ? { numaralar: [S.kod(tank)] } : { konum, adet: Number(adet) }), ...(grup != null && !isotank ? { grup } : {}),
+        ...(tip === 'kirlendi' || (tip === 'atik' && neden.trim()) ? { neden: neden.trim() } : {}) })}>
+      <${Sec} ad="Ambalaj" liste=${turler.map((t) => [t,t])} deger=${ambalaj} degis=${setAmbalaj} />
       ${isotank ? html`<${Sec} ad="İsotank numarası" liste=${[['', 'Seçin'], ...tanklar.map((x) => [x.no, x.no + ' · ' + c(x.konum || 'Konum belirtilmedi'), true])]} deger=${tank} degis=${setTank} />`
         : html`<div class="us-iki"><${Konum} deger=${konum} degis=${setKonum} /><${Metin} ad="Adet" inputmode="numeric" deger=${adet} degis=${setAdet} /></div>
-          <div class="us-bilgi">${c(yikama ? 'Bu konumdaki kirli' : 'Bu konumdaki temiz')}: <b>${eldeki} × ${c(ambalaj)}</b></div>`}
-      ${!yikama && html`<${Metin} ad="Neden kirli?" deger=${neden} degis=${setNeden} placeholder="Örn: İçinde ürün kalıntısı var" />`}
+          <div class="us-bilgi">${grup != null ? html`${c('Kirli grubu')}: <b>${c(grup)}</b> · ` : null}${c(grup != null ? 'Bu gruptaki kirli' : kirliden ? 'Bu konumdaki kirli' : 'Bu konumdaki temiz')}: <b>${eldeki} × ${c(ambalaj)}</b></div>`}
+      ${tip === 'kirlendi' && html`<${Metin} ad="Neden kirli?" deger=${neden} degis=${setNeden} placeholder="Örn: İçinde ürün kalıntısı var" />`}
+      ${tip === 'atik' && html`<p class="soluk kucuk">${c('Atığa ayrılan ambalaj stoktan tamamen çıkar, temize dönmez.')}</p>
+        <${Metin} ad="Açıklama (isteğe bağlı)" deger=${neden} degis=${setNeden} placeholder="Örn: Hurdaya verildi" />`}
       <${Tarih} tarih=${tarih} degis=${setTarih} /><//>`;
   }
   const temizlikAc = (p) => formAc(TemizlikIslemi, p);
   /* Kirli rafın notları: fareyle üzerine gelince görünür (telefonda rafa dokununca açılan pencerede de yazar). */
+  /* Aynı konumdaki kirli notlar nedene göre gruplanır; her grup ayrı yıkanır ya da atığa ayrılır. */
+  function kirliGruplari(x) {
+    const m = new Map();
+    for (const n of x.notlar) {
+      const g = m.get(n.neden) || { neden: n.neden, adet: 0, satirlar: [] };
+      g.adet += n.adet;
+      g.satirlar.push(n);
+      m.set(n.neden, g);
+    }
+    return [...m.values()];
+  }
   const kirliNotu = (x) => x.notlar.map((n) => `${x.ambalaj === 'İsotank' ? x.no : n.adet + ' × ' + c(x.ambalaj)} · ${c(x.konum || 'Konum belirtilmedi')} · ${c(n.neden)}${n.tarih ? ' · ' + tarihYaz(n.tarih) : ''}${n.kim ? ' · ' + n.kim : ''}`);
   function KaynakKartlari({ kaynaklar }) {
     return kaynaklar.length ? html`<div class="us-kaplar">${kaynaklar.map((k) => html`<article class="us-kap" key=${k.id}>
@@ -357,13 +377,21 @@
     const ac = (p) => { kapat(); temizlikAc({ tur, ilkKonum: konum, ...p }); };
     return html`<${Modal} genis baslik=${c(kirliMi ? 'Kirli boş ambalaj' : bos ? 'Temiz boş ambalaj' : grup || 'Dolu stok') + ' · ' + c(ad || tur)} kapat=${kapat}>
       <div class="modal-ic">${bos && html`<div class="us-islemler">${dugme('Boş ambalaj girişi','arti',() => { kapat(); formAc(BosGiris,{tur,ilkKonum:konum}); })}
-        ${kirliMi ? dugme('Yıkandı', 'tik', () => ac({ tip: 'yikandi' })) : dugme('Kirli olarak ayır', 'uyari', () => ac({ tip: 'kirlendi' }))}</div>`}
+        ${kirliMi ? html`${dugme('Yıkandı', 'tik', () => ac({ tip: 'yikandi' }))}${tur !== 'İsotank' && dugme('Atığa ayır', 'cop', () => ac({ tip: 'atik' }))}`
+          : dugme('Kirli olarak ayır', 'uyari', () => ac({ tip: 'kirlendi' }))}</div>`}
       ${!liste.length ? html`<${BosDurum} ikon="kutu" baslik=${c('Stok kaydı yok')} />`
         : kirliMi ? html`<div class="us-bos-birimler">${liste.map((x) => html`<div class="us-birim us-birim-kirli" key=${x.id}>
             <span><${AmbalajCizimi} tur=${tur} /><b>${tur === 'İsotank' ? x.no : x.adet + ' × ' + c(tur)}</b> · ${c(x.konum || 'Konum belirtilmedi')}
               <span class="rozet kritik">${c('Kirli')}</span></span>
-            <ul class="us-kirli-notlar">${kirliNotu(x).map((n) => html`<li>${n}</li>`)}</ul>
-            <button type="button" class="d kucuk-d" onClick=${() => ac(tur === 'İsotank' ? { tip: 'yikandi', no: x.no } : { tip: 'yikandi', ilkKonum: x.konum, adet: x.adet })}><${Ikon} ad="tik" />${c('Yıkandı')}</button></div>`)}</div>`
+            ${tur === 'İsotank' ? html`<ul class="us-kirli-notlar">${kirliNotu(x).map((n) => html`<li>${n}</li>`)}</ul>
+              <button type="button" class="d kucuk-d" onClick=${() => ac({ tip: 'yikandi', no: x.no })}><${Ikon} ad="tik" />${c('Yıkandı')}</button>`
+              : html`<div class="us-kirli-gruplar">${kirliGruplari(x).map((g) => html`<div class="us-kirli-grup" key=${g.neden} data-grup=${g.neden}>
+                  <div class="us-kirli-grup-yazi"><span><b>${g.adet} × ${c(tur)}</b> · ${c(g.neden || 'Neden yazılmamış')}</span>
+                    <small class="soluk">${g.satirlar.map((n) => [g.satirlar.length > 1 && n.adet + ' × ' + c(tur), n.tarih && tarihYaz(n.tarih), n.kim].filter(Boolean).join(' · ')).join(' / ')}</small></div>
+                  <div class="us-islemler">
+                    <button type="button" class="d kucuk-d" onClick=${() => ac({ tip: 'yikandi', ilkKonum: x.konum, adet: g.adet, grup: g.neden })}><${Ikon} ad="tik" />${c('Yıkandı')}</button>
+                    <button type="button" class="d kucuk-d" onClick=${() => ac({ tip: 'atik', ilkKonum: x.konum, adet: g.adet, grup: g.neden })}><${Ikon} ad="cop" />${c('Atığa ayır')}</button></div>
+                </div>`)}</div>`}</div>`)}</div>`
         : bos ? html`<div class="us-bos-birimler">${liste.map((x) => html`<span class="us-birim"><${AmbalajCizimi} tur=${tur} /><b>${tur === 'İsotank' ? x.no : x.adet + ' × ' + c(tur)}</b> · ${c(x.konum || 'Konum belirtilmedi')}</span>`)}</div>`
         : tur === 'İsotank' ? html`<${KaynakKartlari} kaynaklar=${liste} />` : html`<${AmbalajKartlari} liste=${liste} />`}
       </div><//>`;
@@ -452,15 +480,17 @@
       return html`<details><summary>${NT.dil.m('{0} ambalaj', numaralar.length)} · ${numaralar[0]} …</summary>${numaralar.join(', ')}</details>`;
     }
     function ayrinti(h) {
-      if (['kirli_giris', 'kirlendi', 'yikandi'].includes(h.tip)) return [c(h.ambalaj), h.ambalaj === 'İsotank' ? h.numaralar.join(', ') : h.adet + ' · ' + c(h.konum || 'Konum belirtilmedi'), h.neden].filter(Boolean).join(' · ');
+      if (['kirli_giris', 'kirlendi', 'yikandi', 'atik'].includes(h.tip)) return [c(h.ambalaj), h.ambalaj === 'İsotank' ? h.numaralar.join(', ') : h.adet + ' · ' + c(h.konum || 'Konum belirtilmedi'), h.grup && c(h.grup), h.neden].filter(Boolean).join(' · ');
       if (h.tip === 'bos_giris') return html`<span>${c(h.ambalaj)}</span> ${h.ambalaj === 'İsotank' ? numaraListesi(h.numaralar) : (h.adet ?? h.numaralar.length) + ' · ' + c(h.konum || 'Konum belirtilmedi')}`;
       if (h.tip === 'giris') return [h.yer, h.urun, ...(h.partiler || [h.parti]), h.not].filter(Boolean).map(S.batchGoster).join(' · ');
       if (h.tip === 'dolum') return html`${[kaynaklar.get(h.kaynak)?.yer,siparisAdi(h.siparis)].filter(Boolean).join(' · ')} ${numaraListesi(h.ibcler.map((i) => i.no))}`;
+      // IBC’den varile dolum: kaynak IBC numarası ve dolan variller (önceden burada liste boş geldiği için sayfa çöküyordu).
+      if (h.tip === 'ibc_dolum') return html`${'IBC ' + h.kaynakIbc} → ${numaraListesi((h.ibcler || []).map((i) => i.no))}`;
       if (h.tip === 'acilis_ibc') return html`${h.urun} · ${batchlar(h.partiler)} ${numaraListesi(h.ibcler.map((i) => i.no))}`;
       if (h.tip === 'sayim') return [kaynaklar.get(h.kaynak) ? kaynakAdi(kaynaklar.get(h.kaynak)) : '', h.gram !== h.onceki ? kg(h.onceki) + ' → ' + kg(h.gram) : '',
         h.partiler ? batchlar(h.oncekiPartiler || []) + ' → ' + batchlar(h.partiler) : '', h.aciklama].filter(Boolean).join(' · ');
       if (h.tip === 'tuketim' || h.tip === 'aktar') return [kaynaklar.get(h.kaynak)?.yer, h.parti || h.yer].filter(Boolean).join(' → ');
-      return html`${siparisAdi(h.siparis)} ${numaraListesi(h.numaralar)}`;
+      return html`${siparisAdi(h.siparis)} ${numaraListesi(h.numaralar || [])}`;
     }
     return hareketler.length ? html`<ol class="us-akis">${[...hareketler].reverse().map((h) => html`<li key=${h.id}>
       <div><b>${c(h.acilis ? 'Açılış stoku' : turlar[h.tip])}</b><small>${tarihYaz(h.tarih)} · ${h._olusturan || h._degistiren}</small></div>

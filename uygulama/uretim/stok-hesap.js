@@ -59,16 +59,21 @@
       x.notlar.push({ ...n, adet });
       kirli.set(id, x);
     }
-    function kirliDus(ambalaj, konum, adet) {
+    /* grup verilirse (kirli nedeni metni) önce o nedenli notlardan, kalan varsa en eski notlardan düşülür.
+       Böylece aynı konumdaki kirli ambalajın bir kısmı yıkanıp bir kısmı atığa ayrılabilir. */
+    function kirliDus(ambalaj, konum, adet, grup) {
       const x = kirli.get(ambalaj + ':' + konum);
       if (!x) return;
       x.adet -= adet;
-      for (let kalan = adet; kalan > 0 && x.notlar.length;) {
-        const d = Math.min(x.notlar[0].adet, kalan);
-        x.notlar[0].adet -= d;
+      let kalan = adet;
+      const sirayla = grup == null ? x.notlar : [...x.notlar.filter((n) => n.neden === grup), ...x.notlar.filter((n) => n.neden !== grup)];
+      for (const n of sirayla) {
+        if (kalan <= 0) break;
+        const d = Math.min(n.adet, kalan);
+        n.adet -= d;
         kalan -= d;
-        if (!x.notlar[0].adet) x.notlar.shift();
       }
+      x.notlar = x.notlar.filter((n) => n.adet > 0);
       if (x.adet <= 0) kirli.delete(x.id);
     }
     const hareketler = [...depo.kayitlar('stok'), ...depo.kayitlar('bosAmbalaj'), ...depo.kayitlar('bosTemizlik')].sort((a, b) => a._olusturma - b._olusturma);
@@ -88,6 +93,8 @@
     }
     for (const h of hareketler) {
       if (h.tip === 'kirli_giris') { kirliEkle(h.ambalaj, h.konum, h.adet, not(h)); continue; }
+      // Atığa ayrılan kirli IBC/varil stoktan tamamen çıkar; temize dönmez.
+      if (h.tip === 'atik') { kirliDus(h.ambalaj, h.konum, h.adet, h.grup); continue; }
       if (h.tip === 'kirlendi' || h.tip === 'yikandi') {
         if (h.ambalaj === 'İsotank') {
           for (const no of h.numaralar) h.tip === 'kirlendi' ? kirliTank.set(tankId(no), [not(h)]) : kirliTank.delete(tankId(no));
@@ -95,7 +102,7 @@
           bosAdetEkle(h.ambalaj, h.konum, -h.adet);
           kirliEkle(h.ambalaj, h.konum, h.adet, not(h));
         } else {
-          kirliDus(h.ambalaj, h.konum, h.adet);
+          kirliDus(h.ambalaj, h.konum, h.adet, h.grup);
           bosAdetEkle(h.ambalaj, h.konum, h.adet);
         }
         continue;
@@ -200,11 +207,14 @@
         if (!h.acilis && toplam(onceki) + h.gram > limit) return 'Bir üretim batch’i için toplam giriş 8.000 kg’ı aşamaz.';
       }
     }
-    if (['kirli_giris', 'kirlendi', 'yikandi'].includes(h.tip)) {
+    if (['kirli_giris', 'kirlendi', 'yikandi', 'atik'].includes(h.tip)) {
       const tank = h.ambalaj === 'İsotank';
-      if (!['Varil', 'IBC', 'İsotank'].includes(h.ambalaj) || (tank && h.tip === 'kirli_giris')) return 'Ambalaj türünü seçin.';
+      if (!['Varil', 'IBC', 'İsotank'].includes(h.ambalaj) || (tank && ['kirli_giris', 'atik'].includes(h.tip))) return 'Ambalaj türünü seçin.';
       const neden = String(h.neden ?? '').trim();
-      if (h.tip !== 'yikandi' && (!neden || neden.length > 200)) return 'Neden kirli olduğunu yazın.';
+      const cikis = h.tip === 'yikandi' || h.tip === 'atik';
+      if (!cikis && (!neden || neden.length > 200)) return 'Neden kirli olduğunu yazın.';
+      if (cikis && neden.length > 200) return 'Açıklama en fazla 200 karakter olabilir.';
+      if (h.grup != null && (typeof h.grup !== 'string' || h.grup.length > 200)) return 'Kirli grubunu seçin.';
       if (tank) {
         if (!Array.isArray(h.numaralar) || h.numaralar.length !== 1 || !h.numaralar[0]) return 'İsotank numarasını seçin.';
         const id = tankId(h.numaralar[0]);
@@ -214,7 +224,10 @@
         if (!konumlar.includes(h.konum) || !Number.isSafeInteger(h.adet) || h.adet <= 0 || h.adet > 999999) return 'Adet ve konumu kontrol edin.';
         const id = h.ambalaj + ':' + h.konum;
         if (h.tip === 'kirlendi' && (s.bos.get(id)?.adet || 0) < h.adet) return 'Bu konumda o kadar temiz boş ambalaj yok.';
-        if (h.tip === 'yikandi' && (s.kirli.get(id)?.adet || 0) < h.adet) return 'Bu konumda o kadar kirli ambalaj yok.';
+        if (cikis && (s.kirli.get(id)?.adet || 0) < h.adet) return 'Bu konumda o kadar kirli ambalaj yok.';
+        if (cikis && h.grup != null && (s.kirli.get(id)?.notlar || []).filter((n) => n.neden === h.grup).reduce((t, n) => t + n.adet, 0) < h.adet) {
+          return 'Bu grupta o kadar kirli ambalaj yok.';
+        }
       }
     }
     if (((h.tip === 'giris' && h.tur === 'isotank') || h.tip === 'aktar') && s.kirli.has(h.tip === 'aktar' ? h.hedef : h.kaynak)) {
