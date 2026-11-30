@@ -233,6 +233,7 @@
     const hazirlar = stok ? [...stok.ibcler.values()].filter((i) => i.durum==='serbest' && i.ambalaj===k.ambalaj && A.eslesir(k,i.urun,i.partiler)) : [];
     const tanklar = stok ? [...stok.kaynaklar.values()].filter((x) => x.tur==='isotank' && x.cins==='urun' && x.gram>0 && A.eslesir(k,x.urun,x.partiler.keys())) : [];
     const eksik = k.adet-hazir.length;
+    const farkli = stok && !hazirlar.length && !tanklar.length ? A.farkliBatchler(stok,k) : [];
     async function kaydet() {
       setBekle(true);
       try {
@@ -243,6 +244,7 @@
     return html`<${Modal} baslik=${cevir('Stoktan hazırla')} kapat=${kapat} alt=${html`<button class="d ana-d" disabled=${!stok || bekle || (eksik>0 && !kaynak)} onClick=${kaydet}>${cevir('Kaydet')}</button>`}>
       <div class="modal-ic"><b>${s.no} · ${s.firma} · ${k.adet} × ${cevir(k.ambalaj)} · ${k.urun}</b>
       <p>${cevir('Hazır stoktan ayır')} · ${hazir.length} / ${k.adet}</p>
+      ${farkli.length > 0 && html`<div class="uyari-kutu yok" role="alert"><${Ikon} ad="uyari" /><span>${NT.dil.m('Stokta bu ürün var ama batch farklı: {0}. Siparişteki Parti’yi stoktaki batch ile aynı yazın.', farkli.join(' · '))}</span></div>`}
       ${hazirlar.map((i) => html`<label style="display:block"><input type="checkbox" checked=${hazir.includes(i.no)} disabled=${!eksik && !hazir.includes(i.no)}
         onChange=${(ev) => setHazir(ev.currentTarget.checked?[...hazir,i.no]:hazir.filter((n)=>n!==i.no))} /> ${i.no} · ${kg(i.gram/1000)} · ${cevir(i.konum || 'Konum belirtilmedi')}</label>`)}
       <p>${cevir('Doldurulacak ambalaj')} · ${eksik}</p>${eksik>0 && html`<label>${cevir('Dolum kaynağı')}<select class="girdi" value=${kaynak} onChange=${(ev)=>setKaynak(ev.currentTarget.value)}>
@@ -389,6 +391,8 @@
     const kalan = Math.max(0, adet - hazir), amb = cevir(k.ambalaj);
     const ilk = NT.dil.m('Stokta bu ürün ve batch’ten {0} hazır {1} var', hazir, amb);
     if (!kalan) return html`<div class="uyari-kutu iyi st-stok-uyari"><${Ikon} ad="daire_tik" /><span>${ilk}; ${cevir('sipariş stoktan karşılanır. Kaydettikten sonra Stoktan hazırla ile ayırın.')}</span></div>`;
+    const farkli = !hazir && !tank ? A.farkliBatchler(stok, k) : [];
+    if (farkli.length) return html`<div class="uyari-kutu yok st-stok-uyari" role="alert"><${Ikon} ad="uyari" /><span>${NT.dil.m('Stokta bu ürün var ama batch farklı: {0}. Siparişteki Parti’yi stoktaki batch ile aynı yazın.', farkli.join(' · '))}</span></div>`;
     if (!tank) return html`<div class="uyari-kutu yok st-stok-uyari" role="alert"><${Ikon} ad="uyari" /><span>${ilk}; ${NT.dil.m('kalan {0} için dolum yapılacak uygun isotank yok.', kalan)}</span></div>`;
     return html`<div class="uyari-kutu kritik st-stok-uyari"><${Ikon} ad="dolum" /><span>${ilk}; ${NT.dil.m('kalan {0} için kaydettikten sonra Stoktan hazırla’da isotank seçin, dolum emri açılır.', kalan)}</span></div>`;
   }

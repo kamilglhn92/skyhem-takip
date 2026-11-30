@@ -7,6 +7,15 @@
   const gruplar = (k) => (k.karisim?.length ? k.karisim.map((p) => p.parti) : k.parti ? [k.parti] : []).map(kod).sort();
   const eslesir = (k, urun, partiler) => kod(k.urun) === kod(urun) && (!gruplar(k).length ||
     JSON.stringify(gruplar(k)) === JSON.stringify([...partiler].map(kod).sort()));
+  /* Aynı ürün stokta var ama batch yazısı siparişle aynı değilse, stoktaki batch yazıları (kullanıcıya neden eşleşmediğini göstermek için). */
+  const farkliBatchler = (stok, k) => {
+    const ayni = (urun) => kod(urun) === kod(k.urun);
+    const yazi = (p) => [...p].map(S.batchGoster).join(' + ');
+    return [...new Set([
+      ...[...stok.ibcler.values()].filter((i) => i.durum === 'serbest' && i.ambalaj === k.ambalaj && ayni(i.urun) && !eslesir(k, i.urun, i.partiler)).map((i) => yazi(i.partiler)),
+      ...[...stok.kaynaklar.values()].filter((x) => x.tur === 'isotank' && x.cins === 'urun' && x.gram > 0 && ayni(x.urun) && !eslesir(k, x.urun, x.partiler.keys())).map((x) => yazi(x.partiler.keys())),
+    ].filter(Boolean))];
+  };
   const destekler = (s) => s.kalemler?.length === 1 && ['IBC','Varil'].includes(s.kalemler[0].ambalaj) &&
     Number.isInteger(+s.kalemler[0].adet) && +s.kalemler[0].adet >= 1 && +s.kalemler[0].adet <= 100;
   const satisEmirleri = (d) => d.kayitlar('dolumEmri').filter((e) => e.tip === 'plan' &&
@@ -103,5 +112,5 @@
       }));
     } finally { stok.kapat(); }
   }
-  NT.stokAkisi = { bag, destekler, eslesir, emirler, elleEmirler, elleKontrol, planla, dolumKontrol, depoAc, satisYaz };
+  NT.stokAkisi = { bag, destekler, eslesir, farkliBatchler, emirler, elleEmirler, elleKontrol, planla, dolumKontrol, depoAc, satisYaz };
 })();

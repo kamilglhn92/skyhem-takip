@@ -316,6 +316,18 @@ td.disari .ur-girdi, td.gecersiz .ur-girdi { border-color: var(--yok); backgroun
 .us-kap .nt-amb-resim,.us-yuva .nt-amb-resim { flex:none; }
 .us-bos-birimler { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
 .us-birim { display:grid; justify-items:center; gap:4px; padding:10px; background:var(--yuzey2); border-radius:10px; }
+/* Kirli boş ambalaj (İş 067): turuncu çerçeve ve rozet; fareyle veya klavyeyle üzerine gelince neden kirli olduğu küçük notta görünür. */
+.us-raf .us-yuva { position:relative; }
+.us-raf .us-yuva.us-yuva-kirli { border-color:var(--kritik); background:var(--kritik-z); }
+.us-raf .us-yuva.us-yuva-kirli .rozet-n { background:var(--kritik); color:var(--yuzey); }
+.us-ipucu { position:absolute; left:50%; bottom:calc(100% + 8px); transform:translateX(-50%); z-index:30; display:none; width:max-content; max-width:min(320px,80vw);
+  padding:9px 11px; border-radius:10px; background:var(--murekkep); color:var(--yuzey); font-size:12.5px; line-height:1.45; text-align:start; box-shadow:0 8px 24px rgba(0,0,0,.22); pointer-events:none; }
+.us-ipucu b,.us-ipucu span { display:block; }
+.us-ipucu::after { content:''; position:absolute; top:100%; left:50%; transform:translateX(-50%); border:6px solid transparent; border-top-color:var(--murekkep); }
+.us-yuva-kirli:hover .us-ipucu,.us-yuva-kirli:focus-visible .us-ipucu { display:block; }
+.us-birim.us-birim-kirli { justify-items:start; min-width:min(100%,260px); border:1px solid var(--kritik); background:var(--kritik-z); }
+.us-birim-kirli > span:first-child { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.us-kirli-notlar { margin:0; padding-inline-start:18px; font-size:12.5px; color:var(--ikincil); }
 .us-akis { list-style:none; padding:0; margin:0; }
 .us-akis li { display:grid; grid-template-columns:minmax(145px,1fr) minmax(0,3fr) auto; align-items:center; gap:12px; padding:12px 0; border-bottom:1px solid var(--cizgi); overflow-wrap:anywhere; }
 .us-akis li:last-child { border:0; }

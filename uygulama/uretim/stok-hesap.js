@@ -9,6 +9,15 @@
   const kod = (v) => String(v ?? '').trim().toUpperCase().replace(/İ/g, 'I');
   const tankId = (v) => 'ISO:' + kod(v).replace(/\s+/g, '');
   const uretimId = (urun, parti) => 'URETIM:' + kod(urun) + '|' + kod(parti);
+  /* Son ürün batch yazımı (sekreter kararı, 2026-11-30): batch numaraları tek tek ve başında "Batch #" ile yazılır.
+     Rakamla başlayan girişin başına eklenir: "17-18-19-20" → "BATCH #17-18-19-20". Kayıt büyük harfle tutulur, ekranda "Batch #" görünür. */
+  function batchKod(v) {
+    const t = String(v ?? '').trim();
+    const govde = t.replace(/^batch\s*#?\s*/i, '');
+    return /^\d/.test(govde) ? kod('Batch #' + govde.replace(/\s*-\s*/g, '-')) : kod(t);
+  }
+  const batchGoster = (p) => String(p ?? '').replace(/^BATCH #/, 'Batch #');
+  const ayniListe = (a, b) => JSON.stringify([...a].map(kod).sort()) === JSON.stringify([...b].map(kod).sort());
   const toplam = (liste) => liste.reduce((t, x) => t + x.gram, 0);
   const pozitif = (v) => Number.isSafeInteger(v) && v > 0 && v <= 1000000000;
   function gram(v) {
@@ -38,7 +47,31 @@
       if (adet === 0) bos.delete(id);
       else bos.set(id, {ambalaj, konum, adet});
     }
-    const hareketler = [...depo.kayitlar('stok'), ...depo.kayitlar('bosAmbalaj')].sort((a, b) => a._olusturma - b._olusturma);
+    /* Kirli boş ambalaj (İş 067): IBC/varil konum başına adetle, isotank numarasıyla tutulur. Her kirli grubun nedeni notlarda
+       saklanır; yıkanınca en eski notlardan düşülür. Temiz boş ambalaj eskisi gibi bos haritasındadır ve dolum yalnız oradan yapılır. */
+    const kirli = new Map();
+    const kirliTank = new Map();
+    const not = (h, neden) => ({ neden: neden ?? String(h.neden ?? '').trim(), tarih: h.tarih, kim: h._olusturan || h._degistiren || '' });
+    function kirliEkle(ambalaj, konum, adet, n) {
+      const id = ambalaj + ':' + konum;
+      const x = kirli.get(id) || { id, ambalaj, konum, adet: 0, notlar: [] };
+      x.adet += adet;
+      x.notlar.push({ ...n, adet });
+      kirli.set(id, x);
+    }
+    function kirliDus(ambalaj, konum, adet) {
+      const x = kirli.get(ambalaj + ':' + konum);
+      if (!x) return;
+      x.adet -= adet;
+      for (let kalan = adet; kalan > 0 && x.notlar.length;) {
+        const d = Math.min(x.notlar[0].adet, kalan);
+        x.notlar[0].adet -= d;
+        kalan -= d;
+        if (!x.notlar[0].adet) x.notlar.shift();
+      }
+      if (x.adet <= 0) kirli.delete(x.id);
+    }
+    const hareketler = [...depo.kayitlar('stok'), ...depo.kayitlar('bosAmbalaj'), ...depo.kayitlar('bosTemizlik')].sort((a, b) => a._olusturma - b._olusturma);
     function giris(h, id, yer, tur) {
       let k = kaynaklar.get(id);
       if (!k?.gram) {
@@ -54,6 +87,19 @@
       }
     }
     for (const h of hareketler) {
+      if (h.tip === 'kirli_giris') { kirliEkle(h.ambalaj, h.konum, h.adet, not(h)); continue; }
+      if (h.tip === 'kirlendi' || h.tip === 'yikandi') {
+        if (h.ambalaj === 'İsotank') {
+          for (const no of h.numaralar) h.tip === 'kirlendi' ? kirliTank.set(tankId(no), [not(h)]) : kirliTank.delete(tankId(no));
+        } else if (h.tip === 'kirlendi') {
+          bosAdetEkle(h.ambalaj, h.konum, -h.adet);
+          kirliEkle(h.ambalaj, h.konum, h.adet, not(h));
+        } else {
+          kirliDus(h.ambalaj, h.konum, h.adet);
+          bosAdetEkle(h.ambalaj, h.konum, h.adet);
+        }
+        continue;
+      }
       if (h.tip === 'bos_giris') {
         if (h.ambalaj === 'İsotank') {
           for (const no of h.numaralar) bos.set(tankId(no), { no, ambalaj: h.ambalaj, konum: h.konum || '', adet: 1 });
@@ -61,7 +107,7 @@
         else for (const no of h.numaralar) eskiNumaralar.set(bosId(h.ambalaj,no), {ambalaj:h.ambalaj, konum:h.konum || ''});
         continue;
       }
-      if ((h.tip === 'giris' && h.tur === 'isotank') || h.tip === 'aktar') bos.delete(bosId('İsotank', h.yer));
+      if ((h.tip === 'giris' && h.tur === 'isotank') || h.tip === 'aktar') { bos.delete(bosId('İsotank', h.yer)); kirliTank.delete(bosId('İsotank', h.yer)); }
       if (h.tip === 'giris') { giris(h, h.kaynak, h.yer, h.tur); continue; }
       const k = kaynaklar.get(h.kaynak);
       if (h.tip === 'aktar') {
@@ -76,16 +122,33 @@
           const eskiId = bosId(h.ambalaj || 'IBC', i.no);
           const oncekiKonum = eskiNumaralar.get(eskiId)?.konum;
           if (h.bosKonum == null && h.bosStoktanDus !== false) eskiNumaralar.delete(eskiId);
-          ibcler.set(i.no, { ...i, konum: h.konum || oncekiKonum || '', ambalaj: h.ambalaj || 'IBC', urun: k?.urun || h.urun, kaynak: k?.yer || '', kaynakTur: k?.tur || 'acilis',
+          ibcler.set(i.no, { ...i, konum: h.konum || oncekiKonum || '', ambalaj: h.ambalaj || 'IBC', urun: k?.urun || h.urun, kaynak: k?.yer || '', kaynakId: k?.id || '', kaynakTur: k?.tur || 'acilis',
             partiler: k ? [...k.partiler.keys()] : h.partiler,
             tarih: h.tarih, durum: h.siparis ? 'ayrildi' : 'serbest', siparis: h.siparis || '' });
+        }
+      } else if (h.tip === 'sayim') {
+        // Sayım düzeltmesi: kaynağın bakiyesi sayılan net kg'a eşitlenir. Batch de düzeltildiyse,
+        // bu kaynaktan doldurulmuş ve hâlâ serbest olan ambalajların aynı batch yazısı da yenisiyle değişir.
+        if (k) {
+          if (h.partiler) {
+            const eski = [...k.partiler.keys()];
+            for (const i of ibcler.values()) {
+              if (i.kaynakId === k.id && i.durum === 'serbest' && ayniListe(i.partiler, eski)) i.partiler = [...h.partiler];
+            }
+            k.partiler = new Map(h.partiler.map((p) => [p, h.partiler.length > 1 ? null : h.gram]));
+          }
+          k.gram = h.gram;
         }
       } else if (h.tip === 'ibc_dolum') {
         // IBC'den varile: varillerin toplamı kaynak IBC'den düşer; IBC tamamen boşalırsa dolu stoktan çıkar, boş IBC seçilen konuma döner.
         const kb = ibcler.get(kod(h.kaynakIbc));
         if (kb) {
           kb.gram -= h.gram;
-          if (kb.gram <= 0) { ibcler.delete(kb.no); if (h.bosIbcKonum) bosAdetEkle('IBC', h.bosIbcKonum, 1); }
+          // Varile aktarılıp boşalan IBC yıkanmadan kirli rafa düşer (İş 067 öncesi kayıtlarda temiz sayılırdı).
+          if (kb.gram <= 0) {
+            ibcler.delete(kb.no);
+            if (h.bosIbcKonum) h.bosIbcKirli ? kirliEkle('IBC', h.bosIbcKonum, 1, not(h, 'Varile aktarıldı, yıkanmadı')) : bosAdetEkle('IBC', h.bosIbcKonum, 1);
+          }
         }
         if (h.bosKonum != null) bosAdetEkle('Varil', h.bosKonum, -h.ibcler.length);
         for (const i of h.ibcler) {
@@ -105,7 +168,13 @@
     for (const k of kaynaklar.values()) {
       if (k.tur === 'isotank' && k.gram === 0) bos.set(bosId('İsotank', k.yer), { no: k.yer, ambalaj: 'İsotank', adet: 1, konum: k.konum });
     }
-    return { kaynaklar, ibcler, hareketler, bos };
+    for (const [id, notlar] of kirliTank) {
+      const t = bos.get(id);
+      if (!t) continue;
+      bos.delete(id);
+      kirli.set(id, { id, no: t.no, ambalaj: 'İsotank', konum: t.konum, adet: 1, notlar });
+    }
+    return { kaynaklar, ibcler, hareketler, bos, kirli };
   }
 
   function dogrula(s, h) {
@@ -130,6 +199,35 @@
         const onceki = s.hareketler.filter((x) => x.tip === 'giris' && x.cins === 'urun' && !x.acilis && kod(x.urun) === kod(h.urun) && kod(x.parti) === kod(h.parti));
         if (!h.acilis && toplam(onceki) + h.gram > limit) return 'Bir üretim batch’i için toplam giriş 8.000 kg’ı aşamaz.';
       }
+    }
+    if (['kirli_giris', 'kirlendi', 'yikandi'].includes(h.tip)) {
+      const tank = h.ambalaj === 'İsotank';
+      if (!['Varil', 'IBC', 'İsotank'].includes(h.ambalaj) || (tank && h.tip === 'kirli_giris')) return 'Ambalaj türünü seçin.';
+      const neden = String(h.neden ?? '').trim();
+      if (h.tip !== 'yikandi' && (!neden || neden.length > 200)) return 'Neden kirli olduğunu yazın.';
+      if (tank) {
+        if (!Array.isArray(h.numaralar) || h.numaralar.length !== 1 || !h.numaralar[0]) return 'İsotank numarasını seçin.';
+        const id = tankId(h.numaralar[0]);
+        if (h.tip === 'kirlendi' && !s.bos.has(id)) return 'Yalnız boştaki temiz isotank kirli olarak ayrılır.';
+        if (h.tip === 'yikandi' && !s.kirli.has(id)) return 'Bu isotank kirli listesinde yok.';
+      } else {
+        if (!konumlar.includes(h.konum) || !Number.isSafeInteger(h.adet) || h.adet <= 0 || h.adet > 999999) return 'Adet ve konumu kontrol edin.';
+        const id = h.ambalaj + ':' + h.konum;
+        if (h.tip === 'kirlendi' && (s.bos.get(id)?.adet || 0) < h.adet) return 'Bu konumda o kadar temiz boş ambalaj yok.';
+        if (h.tip === 'yikandi' && (s.kirli.get(id)?.adet || 0) < h.adet) return 'Bu konumda o kadar kirli ambalaj yok.';
+      }
+    }
+    if (((h.tip === 'giris' && h.tur === 'isotank') || h.tip === 'aktar') && s.kirli.has(h.tip === 'aktar' ? h.hedef : h.kaynak)) {
+      return 'Bu isotank kirli. Önce yıkandı olarak işaretleyin.';
+    }
+    if (h.tip === 'sayim') {
+      if (!k || !Number.isSafeInteger(h.gram) || h.gram < 0 || h.gram > 1000000000) return 'Sayılan net kg değerini kontrol edin.';
+      if (h.onceki !== k.gram) return 'Bakiye bu arada değişti. Sayfayı yenileyip tekrar girin.';
+      if (h.partiler != null && (!Array.isArray(h.partiler) || !h.partiler.length || h.partiler.length > 25
+        || h.partiler.some((p) => !p || p.length > 80 || p !== kod(p)))) return 'Batch listesini kontrol edin.';
+      if (h.gram === k.gram && (!h.partiler || ayniListe(h.partiler, k.partiler.keys()))) return 'Miktar ve batch mevcut kayıtla aynı.';
+      const gerekce = String(h.aciklama ?? '').trim();
+      if (!gerekce || gerekce.length > 200) return 'Düzeltmenin gerekçesini yazın.';
     }
     if (['aktar', 'tuketim', 'dolum'].includes(h.tip)) {
       if (!k || !pozitif(h.gram) || h.gram > k.gram) return 'Net kg değerini ve kaynak bakiyesini kontrol edin.';
@@ -183,5 +281,5 @@
   }
   /* Dolu stokta (sevk edilmemiş) olan numaralar; aynı numarayla yeniden dolum yapılamaz. */
   const kullanimda = (s, nolar) => nolar.filter((no) => { const i = s.ibcler.get(kod(no)); return i && i.durum !== 'sevk'; });
-  NT.uretimStoku = { konumlar, cinsler, urunler, kod, tankId, uretimId, gram, seri, toplam, hesapla, dogrula, sonrakiNo, kullanimda };
+  NT.uretimStoku = { konumlar, cinsler, urunler, kod, batchKod, batchGoster, ayniListe, tankId, uretimId, gram, seri, toplam, hesapla, dogrula, sonrakiNo, kullanimda };
 })(typeof window !== 'undefined' ? window : globalThis);
