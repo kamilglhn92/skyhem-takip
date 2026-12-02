@@ -30,6 +30,7 @@
   /* "Yok" yönetim modüllerini kapatır. Personel görünümü olan modüllerde kişinin kendi kaydı açık kalabilir. */
   const YONETIM_MODULLERI = ['satis', 'su', 'enerji', 'klips'];
   const gorebilir = () => (!kisit.gizli || yetkili()) && !(NT.c.personelRolu() && YONETIM_MODULLERI.includes(b.modul.id))
+    && !(b.modul.id === 'tedarik' && b.mod !== 'demo' && !NT.c.tedarikYetkili())
     && !(b.modul.id === 'yoklama' && !NT.c.personelAraciAcik('yoklama'))
     && !(NT.c.modulYetki(b.modul.id) === 'yok' && (YONETIM_MODULLERI.includes(b.modul.id) || !NT.c.personelGorunumu()));
   function yazmaKisitla({ ek = '', gizli = false } = {}) {
@@ -425,7 +426,8 @@
 
   /* ---------------- Başlat ---------------- */
   function ErisimKapali() {
-    const aciklama = NT.c.personelRolu() ? cevir("Bu sistem yönetim panelindedir.", "This tracker is in the management panel.")
+    const aciklama = b.modul.id === 'tedarik' ? cevir('Bu sistem yalnız Farukcan Biçer hesabına açık.', 'This tracker is available only to Farukcan Biçer.')
+      : NT.c.personelRolu() ? cevir("Bu sistem yönetim panelindedir.", "This tracker is in the management panel.")
       : b.modul.id === 'su' ? '' : cevir("Bu sistemi yalnız Kamil, Farukcan Bey ve Baturhan Bey görebilir.");
     return html`<div class=${'tz-iskelet tz-m-' + b.modul.id}><div class="tz-ana"><main class="tz-icerik" style="max-width:560px;margin:12vh auto 0">
       <${BosDurum} ikon="yasak" baslik=${NT.dil.m("{0} size açık değil", cevir(b.modul.ad))} aciklama=${aciklama} />

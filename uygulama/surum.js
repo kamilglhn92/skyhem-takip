@@ -1,5 +1,5 @@
 window.NT_SURUM = {
-  "surum": 28,
+  "surum": 29,
   "sayfalar": {
     "portal": {
       "baslik": "SKYHEM Takip",
@@ -13,7 +13,7 @@ window.NT_SURUM = {
       "modul": { "sunumKapali": true, "id": "numune" },
       "css": ["uygulama/ortak/stil.css", "uygulama/ortak/tezgah.css"],
       "js": ["uygulama/numune/modul.js", "uygulama/ortak/preact-htm.js", "uygulama/ortak/cekirdek.js", "uygulama/ortak/dil.js", "uygulama/ortak/xlsx.js", "uygulama/ortak/depo.js", "uygulama/ortak/bulut.js", "uygulama/numune/hesap.js", "uygulama/numune/barkod.js", "uygulama/numune/ornek.js", "uygulama/numune/demo.js",
-        "uygulama/ortak/baglanti.js", "uygulama/ortak/bilesenler.js", "uygulama/numune/formlar.js", "uygulama/numune/etiket.js", "uygulama/numune/ekranlar.js", "uygulama/numune/ayarlar.js", "uygulama/numune/tezgah.js"]
+        "uygulama/ortak/baglanti.js", "uygulama/ortak/bilesenler.js", "uygulama/uretim/stok-hesap.js", "uygulama/uretim/stok-akisi.js", "uygulama/numune/formlar.js", "uygulama/numune/etiket.js", "uygulama/numune/ekranlar.js", "uygulama/numune/ayarlar.js", "uygulama/numune/tezgah.js"]
     },
     "satis": {
       "baslik": "Satış Takip · SKYHEM",
@@ -34,7 +34,7 @@ window.NT_SURUM = {
       "modul": { "sunumKapali": true, "id": "su" },
       "css": ["uygulama/ortak/stil.css", "uygulama/ortak/tezgah.css", "uygulama/su/su.css"],
       "js": ["uygulama/ortak/preact-htm.js", "uygulama/ortak/cekirdek.js", "uygulama/ortak/dil.js", "uygulama/ortak/xlsx.js", "uygulama/ortak/depo.js", "uygulama/ortak/bulut.js", "uygulama/ortak/baglanti.js", "uygulama/ortak/bilesenler.js", "uygulama/ortak/kabuk.js",
-        "uygulama/su/hesap.js", "uygulama/su/demo.js", "uygulama/su/arayuz.js"]
+        "uygulama/su/hesap.js", "uygulama/enerji/fatura.js", "uygulama/su/fatura.js", "uygulama/su/demo.js", "uygulama/su/arayuz.js"]
     },
     "yemek": {
       "baslik": "Yemek · SKYHEM",
@@ -71,12 +71,19 @@ window.NT_SURUM = {
       "js": ["uygulama/ortak/preact-htm.js", "uygulama/ortak/cekirdek.js", "uygulama/ortak/dil.js", "uygulama/ortak/xlsx.js", "uygulama/ortak/depo.js", "uygulama/ortak/bulut.js", "uygulama/ortak/baglanti.js", "uygulama/ortak/bilesenler.js", "uygulama/ortak/kabuk.js",
         "uygulama/uretim/stok-hesap.js", "uygulama/uretim/stok-akisi.js", "uygulama/uretim/stok-demo.js", "uygulama/uretim/stok.js"]
     },
+    "tedarik": {
+      "baslik": "Tedarik Takip · SKYHEM",
+      "modul": { "sunumKapali": true, "id": "tedarik", "ad": "Tedarik Takip" },
+      "css": ["uygulama/ortak/stil.css", "uygulama/ortak/tezgah.css", "uygulama/tedarik/tedarik.css"],
+      "js": ["uygulama/ortak/preact-htm.js", "uygulama/ortak/cekirdek.js", "uygulama/ortak/dil.js", "uygulama/ortak/xlsx.js", "uygulama/ortak/depo.js", "uygulama/ortak/bulut.js", "uygulama/ortak/baglanti.js", "uygulama/ortak/bilesenler.js", "uygulama/ortak/kabuk.js",
+        "uygulama/ortak/tatiller.js", "uygulama/personel/hesap.js", "uygulama/personel/demo.js", "uygulama/tedarik/hesap.js", "uygulama/tedarik/demo.js", "uygulama/tedarik/islemler.js", "uygulama/tedarik/genel.js", "uygulama/tedarik/arayuz.js"]
+    },
     "personel": {
       "baslik": "Personel · SKYHEM",
       "modul": { "sunumKapali": true, "id": "personel" },
       "css": ["uygulama/ortak/stil.css", "uygulama/ortak/tezgah.css", "uygulama/personel/personel.css", "uygulama/personel/islem.css", "uygulama/personel/izin.css"],
       "js": ["uygulama/ortak/preact-htm.js", "uygulama/ortak/cekirdek.js", "uygulama/ortak/dil.js", "uygulama/ortak/xlsx.js", "uygulama/ortak/depo.js", "uygulama/ortak/bulut.js", "uygulama/ortak/baglanti.js", "uygulama/ortak/bilesenler.js", "uygulama/ortak/kabuk.js",
-        "uygulama/ortak/tatiller.js", "uygulama/yemek/hesap.js", "uygulama/yemek/demo.js", "uygulama/yoklama/hesap.js", "uygulama/personel/hesap.js", "uygulama/personel/izin-sablon.js", "uygulama/personel/izin.js", "uygulama/personel/demo.js", "uygulama/uretim/stok-hesap.js", "uygulama/uretim/stok-akisi.js", "uygulama/personel/islem.js", "uygulama/personel/arayuz.js"]
+        "uygulama/ortak/tatiller.js", "uygulama/yemek/hesap.js", "uygulama/yemek/demo.js", "uygulama/yoklama/hesap.js", "uygulama/personel/hesap.js", "uygulama/personel/izin-sablon.js", "uygulama/personel/izin.js", "uygulama/personel/demo.js", "uygulama/uretim/stok-hesap.js", "uygulama/uretim/stok-akisi.js", "uygulama/personel/islem.js", "uygulama/tedarik/hesap.js", "uygulama/personel/arayuz.js"]
     }
   }
 };

@@ -467,6 +467,7 @@
   function TalepDetay({ talep: ilk, kapat }) {
     const d = depo();
     const t = d.kayit('talep', ilk.id) || ilk;
+    const tedarikKalemleri = useTedarikDurumu([t]).get(t.id) || [];
     useYonetimGoruldu('talep', t);
     const tur = P.talepTuru(t.tur);
     const yonetimde = YONETIM;
@@ -479,6 +480,10 @@
     const izinDurum = yonetimde && t.tur === 'izin' && t.izinTur === 'yillik' ? P.izinDurumu(d, t.sahip) : null;
     return html`<${NT.ui.KayitDetay} baslik=${adi(tur)} durum=${html`<${Rozet} durum=${t.durum} /><${GorulduRozeti} koleksiyon="talep" kayit=${t} />`} ozet=${ozet} kapat=${kapat}>
       <${NT.ui.DetayBolumu} baslik=${c('Ayrıntı', 'Details')} ikon=${tur.ikon} alanlar=${alanlar} belgeler=${[[c('Fotoğraf', 'Photo'), t.foto], yonetimde && [c('Rapor', 'Sick note'), t.rapor]].filter(Boolean)} />
+      ${tedarikKalemleri.length > 0 && html`<${NT.ui.DetayBolumu} baslik=${c('Tedarik durumu', 'Procurement status')} ikon="kutu"
+        alanlar=${tedarikKalemleri.map((x) => [x.ad, x.alinan >= x.adet ? c('Alındı', 'Purchased')
+          : x.ayrilan ? cm('{0} / {1} alındı · {2}', '{0} / {1} purchased · {2}', x.alinan, x.adet, x.listeler.join(', '))
+            : c('Sipariş havuzunda', 'In the purchase queue'), true])} />`}
       ${t.tur==='izin' && html`<${NT.ui.DetayBolumu} baslik="FR-034" ikon="liste" alanlar=${[[c('Bölüm','Department'),t.bolum||'—'],[c('Pozisyon','Position'),t.pozisyon||'—'],[c('İşbaşı tarihi','Return to work'),t.isbasi?tarihYaz(t.isbasi):'—']]} />
         ${P.izinEksikleri(t).length>0 && html`<p class="uyari-kutu">${c('Form eksik; onaylanamaz', 'Incomplete form; approval blocked')}: ${P.izinEksikleri(t).map((x)=>NT.dil.t(x)).join(', ')}</p>`}
         ${personelAraciAcik('izin') && t.sahip===b.kullanici && t.durum==='bekliyor' && html`<button class="d" onClick=${()=>{kapat();K.ac(IzinFormu,{talep:t});}}>${c('İzin bilgilerini düzenle','Edit leave details')}</button>`}
@@ -558,7 +563,7 @@
         const yonetim = NT.c.hesap()?.rol === 'yonetici' && NT.c.modulYetki('numune') === 'tam';
         location.href = NT.c.adres('numune', { kullanici: b.kullanici }) + (yonetim ? '' : '&gorunum=personel');
       } },
-    { id: 'dolumEmirleri', arac: 'dolum', ad: 'Dolum iş emirleri', en: 'Filling orders', alt: 'Açık dolum emirleri ve ambalaj dolumu', altEn: 'Open filling orders and container filling', ikon: 'dolum',
+    { id: 'dolumEmirleri', arac: 'dolum', ad: 'Dolum iş emirleri', en: 'Filling orders', alt: 'Dolum emirleri, ambalaj dolumu ve açık IBC’ler', altEn: 'Filling orders, container filling and open IBCs', ikon: 'dolum',
       ac: () => { location.href = NT.c.adres('uretimstok', { kullanici:b.kullanici }) + '#/emirler'; } },
     { id: 'yemek', ad: 'Yemek menüsü', en: 'Meal menu', alt: 'Menü, ek Desbaş yemeği ve kafe siparişi', altEn: 'Menu, extra Desbaş meals and café orders', ikon: 'yemek',
       ac: () => { location.href = NT.c.adres('yemek', { kullanici: b.kullanici }) + '&gorunum=personel'; } },
@@ -573,10 +578,13 @@
     { id: 'diger', ad: 'Genel talep', en: 'Other request', alt: 'Satın alma, abonelik, eğitim…', altEn: 'Purchases, subscriptions, training…', ikon: 'liste', ac: () => K.ac(GenelTalepFormu) },
   ];
 
-  function TalepSatiri({ t }) {
+  function TalepSatiri({ t, alim }) {
+    const alimDurum = !alim?.length ? null : alim.every((x) => x.alinan >= x.adet) ? ['iyi', c('Alındı','Purchased')]
+      : alim.some((x) => x.alinan > 0) ? ['kritik', c('Kısmen alındı','Partially purchased')]
+        : alim.some((x) => x.ayrilan > 0) ? ['bilgi', c('Alışveriş listesinde','On the shopping list')] : ['bilgi', c('Sipariş havuzunda','In the purchase queue')];
     return html`<li class="pn-satir" onClick=${() => K.ac(TalepDetay, { talep: t })}>
       <${TurSimge} tur=${t.tur} /><span class="ne"><b>${adi(P.talepTuru(t.tur), 'kisa')} · ${P.talepOzet(t)}</b><small>${t.no} · ${onceYaz(t._olusturma)}${t.karar && t.karar.not ? ' · ' + t.karar.not : ''}</small></span>
-      <span class="pn-kayit-rozetleri"><${Rozet} durum=${t.durum} /><${GorulduRozeti} koleksiyon="talep" kayit=${t} /></span></li>`;
+      <span class="pn-kayit-rozetleri"><${Rozet} durum=${t.durum} />${alimDurum && html`<span class=${'rozet ' + alimDurum[0]}>${alimDurum[1]}</span>`}<${GorulduRozeti} koleksiyon="talep" kayit=${t} /></span></li>`;
   }
 
   /* Başka modülün kaydı (salt okunur): sunumda bu tarayıcıdaki paylaşılan örnek depo, canlıda bulut deposu (30 sn'de bir taranır).
@@ -615,6 +623,41 @@
       return () => { aktif = false; kapat?.(); };
     }, [modul, etkin]);
     return etkin ? depo : null;
+  }
+
+  function useTedarikDurumu(talepler) {
+    const onayli = talepler.filter((t) => t.tur === 'malzeme' && t.durum === 'onaylandi');
+    const anahtar = JSON.stringify(onayli.map((t) => t.id).sort());
+    const ornek = useModulDeposu('tedarik', DEMO && onayli.length > 0);
+    const [canli, setCanli] = useState(null);
+    useEffect(() => {
+      if (DEMO || anahtar === '[]') return undefined;
+      const idler = JSON.parse(anahtar);
+      let aktif = true, mesgul = false;
+      async function getir() {
+        if (mesgul) return;
+        mesgul = true;
+        try {
+          const sonuclar = [];
+          for (let i = 0; i < idler.length; i += 100) sonuclar.push(...await NT.bulut.tedarikTalepDurumu(idler.slice(i,i+100)));
+          if (aktif) setCanli({ anahtar, satirlar:NT.tedarik.grupla(sonuclar,(x) => x.talep) });
+        } catch { /* Son erişilebilir miktarlar kalır. */ }
+        finally { mesgul = false; }
+      }
+      getir();
+      const zaman = setInterval(getir,10000);
+      window.addEventListener('focus',getir);
+      window.addEventListener('online',getir);
+      return () => { aktif = false; clearInterval(zaman); window.removeEventListener('focus',getir); window.removeEventListener('online',getir); };
+    }, [anahtar]);
+    if (ornek) return NT.tedarik.grupla(NT.tedarik.talepSatirlari(depo(), NT.tedarik.tedarikVerisi(ornek)), (x) => x.talep);
+    const sonuc = new Map();
+    if (canli?.anahtar !== anahtar) return sonuc;
+    for (const t of onayli) {
+      const satirlar = canli.satirlar.get(t.id);
+      if (satirlar) sonuc.set(t.id,satirlar.map((x) => ({ ...t.kalemler[x.talep_satir], alinan:Number(x.alinan), ayrilan:Number(x.ayrilan), listeler:x.listeler })));
+    }
+    return sonuc;
   }
 
   const modulDurumu = (d) => !d ? c('Yükleniyor…', 'Loading…') : d.hata ? c('Güncel bilgi alınamadı', 'Could not load the latest information') : '';
@@ -792,10 +835,11 @@
     const d = depo();
     const [suz, setSuz] = useState('hepsi');
     const benim = P.benimTaleplerim(d, b.kullanici);
+    const alimlar = useTedarikDurumu(benim);
     const liste = benim.filter((t) => suz === 'hepsi' || t.tur === suz);
     return html`<div class="pn-sayfa-bas"><h1>${c('Taleplerim', 'My requests')}</h1></div>
       <${K.Cipler} secenekler=${[['hepsi', c('Tümü', 'All'), benim.length], ...P.TALEP_TURLERI.map((x) => [x.id, adi(x, 'kisa'), benim.filter((t) => t.tur === x.id).length])]} deger=${suz} degis=${setSuz} />
-      ${liste.length ? html`<ul class="pn-liste">${liste.map((t) => html`<${TalepSatiri} key=${t.id} t=${t} />`)}</ul>` : html`<${BosDurum} ikon="liste" baslik=${c('Talep yok', 'No requests')} />`}`;
+      ${liste.length ? html`<ul class="pn-liste">${liste.map((t) => html`<${TalepSatiri} key=${t.id} t=${t} alim=${alimlar.get(t.id)} />`)}</ul>` : html`<${BosDurum} ikon="liste" baslik=${c('Talep yok', 'No requests')} />`}`;
   }
 
   /* Kartlarda gösterilen son yönetim cevabı: 2.1 yazışmasındaki son yönetim mesajı, yoksa eski tek cevap. */
@@ -1008,6 +1052,94 @@
         : html`<${BosDurum} ikon="uyari" baslik=${c('Henüz bildiriminiz yok', 'No reports yet')} />`}</div><//>`;
   }
 
+  /* ---------------- İş emirleri merkezi (İş 076, 2.4) ----------------
+     Yönetim, modül modül gezmeden emir verir ve açık emirleri tek listede izler. Emir formları modüllerin kendi formudur:
+     kart, ilgili modülü formu açık olarak getirir (?emirVer=…&donus=personel); kaydedince bu sekmeye dönülür.
+     Böylece kurallar tek yerde kalır. Yetkiler modüllerdeki kuralların aynısıdır; sunucu yine kendi denetimini yapar. */
+  const numuneEmriVerebilir = () => {
+    const h = NT.c.hesap?.();
+    if (h) return !!(h.mimar || h.onay || (h.rol === 'yonetici' && h.yetki?.numune === 'tam'));
+    return ['kamil', 'farukcan'].includes(NT.c.kucuk(String(b.kullanici || '').trim().split(/\s+/)[0]));
+  };
+  const stokEmriVerebilir = () => K.yetkili() || (NT.c.hesap()?.rol === 'yonetici' && NT.c.modulYetki('uretim_dolum_emri') === 'tam');
+  const emirMerkeziAcik = () => numuneEmriVerebilir() || stokEmriVerebilir();
+  const emirAdresi = (modul, sayfa, emirVer) => NT.c.adres(modul, { kullanici: b.kullanici }) + (emirVer ? '&emirVer=' + emirVer + '&donus=personel' : '') + '#/' + sayfa;
+  const EMIR_TURLERI = [
+    { id: 'numune-dolum', modul: 'numune', ikon: 'dolum', ad: ['Numune dolumu', 'Sample filling'], alt: ['Personel büyük kaptan şişelere numune doldurur', 'Staff fill sample bottles from bulk'],
+      adres: () => emirAdresi('numune', 'isemirleri', 'dolum'), yetki: numuneEmriVerebilir },
+    { id: 'numune-hazirla', modul: 'numune', ikon: 'kutu', ad: ['Numune hazırlama', 'Sample preparation'], alt: ['Stoktaki dolu şişeler gönderime ayrılır', 'Filled bottles in stock are set aside for shipping'],
+      adres: () => emirAdresi('numune', 'isemirleri', 'hazirla'), yetki: numuneEmriVerebilir },
+    { id: 'ambalaj-dolum', modul: 'uretimstok', ikon: 'stok', ad: ['Ambalaj dolumu', 'Container filling'], alt: ['İsotanktan IBC/varil, IBC’den varil', 'Isotank to IBC/drum, IBC to drum'],
+      adres: () => emirAdresi('uretimstok', 'emirler', 'dolum'), yetki: stokEmriVerebilir },
+    { id: 'ibc-tamamla', modul: 'uretimstok', ikon: 'arti', ad: ['Açık IBC tamamlama', 'Open IBC top-up'], alt: ['980 kg altındaki IBC aynı üründen doldurulur', 'An IBC under 980 kg is topped up from the same product'],
+      adres: () => emirAdresi('uretimstok', 'emirler', 'tamamla'), yetki: stokEmriVerebilir },
+  ];
+  const MODUL_ADI = { numune: ['Numune Takip', 'Sample Tracking'], uretimstok: ['Üretim Stoku', 'Production Stock'] };
+  const S_ = NT.uretimStoku;
+  const emirKg = (g) => (g / 1000).toLocaleString(NT.dil.yerel(), { maximumFractionDigits: 3 }) + ' kg';
+
+  /* Açık emirler: Numune (grup başına bir satır) ve Üretim Stoku (dolum ve tamamlama emirleri). */
+  function acikEmirListesi(nd, sd) {
+    const l = [];
+    if (nd) {
+      const gruplar = new Map();
+      for (const e of nd.kayitlar('isemri').filter((x) => x.durum === 'bekliyor' || x.durum === 'ustlenildi')) {
+        const g = e.grup || e.id;
+        if (!gruplar.has(g)) gruplar.set(g, []);
+        gruplar.get(g).push(e);
+      }
+      for (const [g, satirlar] of gruplar) {
+        const bas = satirlar[0];
+        const ustlenen = [...new Set(satirlar.map((x) => x.ustlenen).filter(Boolean))];
+        l.push({ anahtar: 'n-' + g, modul: 'numune', no: bas.no, tarih: bas.tarih, zaman: Math.max(...satirlar.map((x) => x._olusturma || 0)),
+          tur: [...new Set(satirlar.map((x) => x.tur === 'hazirla' ? c('Numune hazırlama', 'Sample preparation') : c('Numune dolumu', 'Sample filling')))].join(' + '),
+          ozet: satirlar.map((x) => `${x.adet} × ${nd.kayit('ambalaj', x.ambalaj)?.ad || String(x.ambalaj || '').replace(/(\d)(ml|L)$/, '$1 $2')} ${x.urun}${x.parti ? ' ' + x.parti : ''}`).join(' · '),
+          durum: ustlenen.length ? c('Üstlenildi', 'Claimed') + ' · ' + ustlenen.join(', ') : c('Üstlenilmeyi bekliyor', 'Awaiting pickup'),
+          uyari: !ustlenen.length, adres: emirAdresi('numune', 'isemirleri') });
+      }
+    }
+    if (sd && NT.stokAkisi) {
+      for (const e of NT.stokAkisi.emirler(sd)) {
+        const tamamla = e.islem === 'tamamla';
+        l.push({ anahtar: 's-' + (e.id || e.satis), modul: 'uretimstok', no: e.no, tarih: e.tarih, zaman: e._olusturma || 0,
+          tur: tamamla ? c('Açık IBC tamamlama', 'Open IBC top-up') : e.elle ? c('Ambalaj dolumu', 'Container filling') : c('Satış siparişi dolumu', 'Sales order filling'),
+          ozet: tamamla ? `${String(e.kaynak || '').startsWith('IBC:') ? e.kaynak.slice(4) : e.yer || e.kaynak} → ${e.hedef} · ${emirKg(e.gram)}` : `${e.eksik} × ${c(e.ambalaj)} · ${e.urun}${e.yer ? ' · ' + e.yer : ''}`,
+          durum: c('Personel bekliyor', 'Waiting for staff'), uyari: true, adres: emirAdresi('uretimstok', 'emirler') });
+      }
+    }
+    return l.sort((a, x) => x.zaman - a.zaman);
+  }
+
+  function IsEmriMerkezi() {
+    const nd = useModulDeposu('numune', numuneEmriVerebilir());
+    const sd = useModulDeposu('uretimstok', stokEmriVerebilir());
+    const turler = EMIR_TURLERI.filter((x) => x.yetki());
+    const acik = acikEmirListesi(nd, sd);
+    const sayi = (modul) => acik.filter((x) => x.modul === modul).length;
+    const stokOzeti = sd ? S_.hesapla(sd) : null;
+    const emirsizAcik = stokOzeti ? [...stokOzeti.ibcler.values()].filter((i) => S_.acikIbc(i)
+      && !NT.stokAkisi.emirler(sd).some((e) => e.islem === 'tamamla' && e.hedef === i.no)).length : 0;
+    return html`<${K.Selam} bant baslik=${c('İş emirleri', 'Work orders')}>
+        ${c('Emri buradan verin; form ilgili modülde açılır, kaydedince bu sayfaya dönersiniz. Açık emirler aşağıda tek listede.', 'Issue orders here; the form opens in the related module and you return here after saving. Open orders are listed below.')}<//>
+      <${K.Kart} baslik=${c('İş emri ver', 'Issue a work order')}>
+        <div class="pn-emir-turleri">${turler.map((x, i) => html`<a class="pn-emir-turu" key=${x.id} href=${x.adres()} style=${{ '--i': i }} data-tur=${x.id}>
+          <span class="pn-emir-ikon"><${Ikon} ad=${x.ikon} boyut=${22} /></span>
+          <span class="pn-emir-yazi"><small>${c(...MODUL_ADI[x.modul])}</small><b>${c(...x.ad)}</b><span>${c(...x.alt)}</span></span>
+          ${x.id === 'ibc-tamamla' && emirsizAcik > 0 && html`<span class="rozet kritik pn-emir-rozet">${cm('{0} IBC emir bekliyor', '{0} IBCs need an order', emirsizAcik)}</span>`}
+          <${Ikon} ad="ok" boyut=${18} sinif="pn-emir-ok" /></a>`)}</div>
+      <//>
+      <${K.Kart} baslik=${c('Açık iş emirleri', 'Open work orders')} sag=${html`<span class="pn-emir-sayilar">${turler.some((x) => x.modul === 'numune') && html`<a class="d kucuk-d" href=${emirAdresi('numune', 'isemirleri')}>${c('Numune', 'Samples')} · ${sayi('numune')}</a>`}
+        ${turler.some((x) => x.modul === 'uretimstok') && html`<a class="d kucuk-d" href=${emirAdresi('uretimstok', 'emirler')}>${c('Üretim Stoku', 'Production Stock')} · ${sayi('uretimstok')}</a>`}</span>`}>
+        ${(!nd && numuneEmriVerebilir()) || (!sd && stokEmriVerebilir()) ? html`<p class="soluk">${c('Emirler yükleniyor…', 'Loading orders…')}</p>` : ''}
+        ${acik.length ? html`<ul class="pn-emir-liste">${acik.map((x) => html`<li key=${x.anahtar}><a href=${x.adres} class=${'pn-emir-satir pn-emir-' + x.modul}>
+            <span class="pn-emir-modul">${c(...MODUL_ADI[x.modul])}</span>
+            <span class="pn-emir-ana"><b>${x.no} · ${x.tur}</b><span>${x.ozet}</span></span>
+            <span class="pn-emir-durum"><span class=${'rozet ' + (x.uyari ? 'kritik' : 'bilgi')}>${x.durum}</span>${x.tarih && html`<small>${tarihYaz(x.tarih)}</small>`}</span>
+            <${Ikon} ad="ok" boyut=${16} /></a></li>`)}</ul>`
+          : (nd || sd) && html`<${BosDurum} ikon="tik" baslik=${c('Açık iş emri yok', 'No open work orders')} aciklama=${c('Verilen emirler personel kaydedince listeden düşer.', 'Orders leave this list once staff record them.')} />`}
+      <//>`;
+  }
+
   /* ---------------- Başlat ---------------- */
   function Hazirlaniyor() {
     return html`<div class="tz-kurulum"><div class="tz-kurulum-kutu"><img src="uygulama/ortak/logo.svg" alt="SKYHEM" />
@@ -1030,12 +1162,13 @@
         { id: 'talepler', ad: 'Talepler', ikon: 'liste' },
         { id: 'bildirimler', ad: 'Bildirimler', ikon: 'uyari' },
         { id: 'izin', ad: 'İzin durumu', ikon: 'takvim' },
+        ...(emirMerkeziAcik() ? [{ id: 'emirler', ad: 'İş emirleri', ikon: 'dolum' }] : []),
         ...(NT.islemKaydi.yetkili() ? [{ id:'islemler', ad:'İşlem kaydı', ikon:'liste' }] : []),
         { id: 'taleplerim', ad: 'Taleplerim', ikon: 'kisi', sayac: (d) => P.benimTaleplerim(d, b.kullanici).filter((t) => t.durum === 'bekliyor').length },
         { id: 'bildirimlerim', ad: 'Bildirdiklerim', ikon: 'bilgi' },
         { id: 'ayarlar', ad: 'Ayarlar', ikon: 'ayar' },
-      ].filter((s) => (onayli ? s.id !== 'bildirimlerim' : ['taleplerim', 'bildirimlerim', 'ayarlar'].includes(s.id))),
-      sayfalar: { onaylar: Onaylar, talepler: TumTalepler, bildirimler: TumBildirimler, izin: IzinDurumu, islemler: NT.islemKaydi.Ekran, taleplerim: YonetimTaleplerim, bildirimlerim: YonetimBildirimlerim, ayarlar: () => html`<${K.AyarlarSayfasi} />` },
+      ].filter((s) => (onayli ? s.id !== 'bildirimlerim' : ['emirler', 'taleplerim', 'bildirimlerim', 'ayarlar'].includes(s.id))),
+      sayfalar: { emirler: IsEmriMerkezi, onaylar: Onaylar, talepler: TumTalepler, bildirimler: TumBildirimler, izin: IzinDurumu, islemler: NT.islemKaydi.Ekran, taleplerim: YonetimTaleplerim, bildirimlerim: YonetimBildirimlerim, ayarlar: () => html`<${K.AyarlarSayfasi} />` },
     });
     return;
   }

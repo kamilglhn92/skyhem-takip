@@ -134,6 +134,7 @@
   /* ---------------- Dolum ---------------- */
   function DolumFormu({ kayit, kapat, on = {} }) {
     const d = depo();
+    const stokBagli = kayit?.kaynakTur === 'AcikIBC';
     const urunler = H.urunler(d);
     const amb = H.ambalajlar(d);
     const [f, setF] = useState(() => kayit
@@ -169,6 +170,7 @@
       }
       if (kayit) {
         if (NT.numunePersonel) { delete v.ekler; delete v.notlar; }
+        if (stokBagli) for (const alan of ['tarih','urun','parti','ambalaj','adet','kaynakTur','kaynakNo']) delete v[alan];
         const fark = farklar(kayit, v);
         try { if (Object.keys(fark).length) await H.dolumYaz(d, kayit, 'put', fark); }
         catch (e) { bildir(cevir(e.message), { tur: 'hata' }); return; }
@@ -188,10 +190,11 @@
 
     return html`<${Modal} baslik=${kayit ? NT.dil.m("Dolum {0}", kayit.no) : cevir("Yeni numune dolumu")} kapat=${kapat}
       alt=${html`
-        ${kayit && html`<div class="sol"><button class="d tehlike" onClick=${async () => (await sil('dolum', kayit)) && kapat()}><${Ikon} ad="cop" />${cevir("Sil")}</button></div>`}
+        ${kayit && !stokBagli && html`<div class="sol"><button class="d tehlike" onClick=${async () => (await sil('dolum', kayit)) && kapat()}><${Ikon} ad="cop" />${cevir("Sil")}</button></div>`}
         <button class="d hayalet" onClick=${kapat}>${cevir("Vazgeç")}</button>
         <button class="d ana-d" onClick=${kaydet}><${Ikon} ad="tik" />${kayit ? cevir("Kaydet") : cevir("Dolumu kaydet")}</button>`}>
       <form class="modal-ic form-izgara" onSubmit=${(e) => { e.preventDefault(); kaydet(); }}>
+      ${stokBagli ? html`<div class="s12 uyari-kutu bilgi"><span><b>${H.dolumKaynagi(f)}</b> · ${f.urun}${f.parti && ' · ' + f.parti} · ${f.adet} × ${H.ambalajAdi(d,f.ambalaj)} · ${tarihYaz(f.tarih)}</span></div>` : html`
         <${Alan} etiket=${cevir("Ürün")} hata=${denendi && hatalar.urun}>
           <${Secenekler} liste=${urunler.map((u) => u.ad)} deger=${f.urun} degis=${(v) => setF((p) => ({ ...p, urun: v, parti: '' }))} />
         <//>
@@ -208,6 +211,7 @@
         <//>
         <${Alan} etiket=${cevir("Doldurulan adet")} sinif="s4" hata=${denendi && hatalar.adet}><${AdetGirdi} deger=${f.adet} degis=${s('adet')} min=${1} /><//>
         <${Alan} etiket=${cevir("Dolum tarihi")} sinif="s4" hata=${denendi && hatalar.tarih}><input class="girdi" type="date" value=${f.tarih} onInput=${(e) => s('tarih')(e.target.value)} /><//>
+        `}
         <${Alan} etiket=${cevir("Hazırlayan")} sinif="s4">
           <input class="girdi" list="hazirlayan-dl" value=${f.hazirlayan} onInput=${(e) => s('hazirlayan')(e.target.value)} />
           <${Oneri} id="hazirlayan-dl" liste=${benzersiz(d.kayitlar('dolum').map((r) => r.hazirlayan))} />
@@ -216,13 +220,14 @@
           <${DolduranSecimi} secili=${f.dolduranlar} degis=${s('dolduranlar')} />
         <//>
         ${yetersiz && html`<div class="s12 uyari-kutu kritik"><${Ikon} ad="uyari" /><span>${H.ambalajAdi(d, f.ambalaj)} ${cevir("boş şişe stoku")} ${bos} ${cevir("adet. Bu dolum stoku eksiye düşürür.")}</span></div>`}
-        <${Alan} etiket=${cevir("Nereden dolduruldu?")} sinif=${f.kaynakTur ? 's8' : 's12'}>
-          <${Secenekler} liste=${H.DOLUM_KAYNAKLARI} deger=${f.kaynakTur} degis=${(v) => s('kaynakTur')(f.kaynakTur === v ? '' : v)} />
-        <//>
-        ${f.kaynakTur && html`<${Alan} etiket=${H.DOLUM_KAYNAKLARI.find((x) => x.id === f.kaynakTur)?.no} sinif="s4">
+        ${!stokBagli && html`<${Alan} etiket=${cevir("Nereden dolduruldu?")} sinif=${f.kaynakTur ? 's8' : 's12'}>
+          <${Secenekler} liste=${H.DOLUM_KAYNAKLARI.filter((x) => x.id !== 'AcikIBC')} deger=${f.kaynakTur} degis=${(v) => s('kaynakTur')(f.kaynakTur === v ? '' : v)} />
+        <//>`}
+        ${f.kaynakTur && !stokBagli && html`<${Alan} etiket=${H.DOLUM_KAYNAKLARI.find((x) => x.id === f.kaynakTur)?.no} sinif="s4">
           <input class="girdi mono" list="kaynakno-dl" value=${f.kaynakNo} onInput=${(e) => s('kaynakNo')(e.target.value)} />
           <${Oneri} id="kaynakno-dl" liste=${benzersiz(d.kayitlar('dolum').filter((r) => r.kaynakTur === f.kaynakTur).map((r) => r.kaynakNo))} />
         <//>`}
+        ${f.kaynakTur === 'IBC' && !stokBagli && html`<div class="s12 uyari-kutu bilgi"><${Ikon} ad="bilgi" /><span>${cevir("Bu kayıt Üretim Stoku’ndaki IBC’den düşmez. Açık IBC’den alınan numune iş emriyle, “Açık IBC” kaynağı seçilerek kaydedilir; o zaman net kg stoktan düşer.")}</span></div>`}
         ${kayit?.kaynakKap && f.kaynakTur === 'Numune' && html`<div class="s12 uyari-kutu bilgi"><${Ikon} ad="bilgi" /><span>${cevir("Kaynak kap:")} <b>${kayit.kaynakKap.urun} ${kayit.kaynakKap.parti || ''} · ${H.ambalajAdi(d, kayit.kaynakKap.ambalaj)}</b>${cevir(". Adedi değiştirirseniz açık kaptan alınan miktar da değişir.")}</span></div>`}
         ${(!NT.numunePersonel || !kayit) && html`<${Alan} etiket=${cevir("Not")}><textarea class="girdi" rows="2" value=${f.notlar} onInput=${(e) => s('notlar')(e.target.value)} placeholder=${cevir("Örn: Müşteri talebine istinaden hazırlandı, sevkiyat rafına alındı.")} /><//>`}
         ${(!NT.numunePersonel || !kayit) && html`<${Alan} etiket=${cevir("Ekler")} ipucu=${cevir("Analiz sertifikası vb. Buluta kaydedilir (en fazla 8 MB). Şişe etiketleri gönderi kaydına yüklenir.")}><${Ekler} ekler=${f.ekler} degis=${s('ekler')} /><//>`}
@@ -700,7 +705,7 @@
         <${Alan} etiket=${cevir("Kişi")} sinif="s6" hata=${denendi && hatalar.kisi}><${NT.ui.KisiSec} etiket=${cevir("Kişi")} deger=${f.kisi} degis=${s('kisi')} liste=${NT.ui.kisiListesi(d.kayitlar('acik').map((r) => r.kisi))} /><//>
         <${Alan} etiket=${cevir("Tarih")} sinif="s6" hata=${denendi && hatalar.tarih}><input class="girdi" type="date" value=${f.tarih} onInput=${(e) => s('tarih')(e.target.value)} /><//>
         ${islem === 'tamamla' && html`<${Alan} etiket=${cevir("Nereden tamamlandı?")} hata=${denendi && hatalar.kaynakTur}>
-          <${Secenekler} liste=${H.DOLUM_KAYNAKLARI.filter((k) => k.id !== 'Numune')} deger=${f.kaynakTur} degis=${s('kaynakTur')} /><//>
+          <${Secenekler} liste=${H.DOLUM_KAYNAKLARI.filter((k) => !['Numune','AcikIBC'].includes(k.id))} deger=${f.kaynakTur} degis=${s('kaynakTur')} /><//>
           ${f.kaynakTur && html`<${Alan} etiket=${H.DOLUM_KAYNAKLARI.find((k) => k.id === f.kaynakTur)?.no + ' (isteğe bağlı)'}><input class="girdi mono" value=${f.kaynakNo} onInput=${(e) => s('kaynakNo')(e.target.value)} /><//>`}`}
         <${Alan} etiket=${islem === 'not' ? cevir("Açıklama") : cevir("Not (isteğe bağlı)")}><textarea class="girdi" rows="2" value=${f.aciklama} onInput=${(e) => s('aciklama')(e.target.value)} /><//>
       </form>

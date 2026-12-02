@@ -22,12 +22,18 @@
       document.head.appendChild(s);
     });
   }
-  async function ogeleriOku(dosya) {
+  async function ogeleriOku(dosya, { tumSayfalar = false } = {}) {
     await betik(PDFJS, () => kok.pdfjsLib);
     kok.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_ISCI;
-    const belge = await kok.pdfjsLib.getDocument({ data: await dosya.arrayBuffer() }).promise;
-    const metin = await (await belge.getPage(1)).getTextContent();
-    return metin.items.filter((i) => i.str.trim()).map((i) => [i.transform[4], i.transform[5], i.str]);
+    const belge = await kok.pdfjsLib.getDocument({ data: await dosya.arrayBuffer(), isEvalSupported:false }).promise;
+    try {
+      const ogeler = [];
+      for (let sayfa = 1; sayfa <= (tumSayfalar ? belge.numPages : 1); sayfa++) {
+        const metin = await (await belge.getPage(sayfa)).getTextContent();
+        ogeler.push(...metin.items.filter((i) => i.str?.trim()).map((i) => [i.transform[4], i.transform[5] - (sayfa-1)*10000, i.str]));
+      }
+      return ogeler;
+    } finally { await belge.destroy(); }
   }
 
   const temiz = (s) => String(s).replace(/\s+/g, ' ').trim();

@@ -123,7 +123,10 @@
     const girilen = fatura ? OGUNLER.filter((o) => fatura[o.id] !== '' && fatura[o.id] != null) : [];
     const fark = {};
     for (const o of girilen) fark[o.id] = sayi(fatura[o.id]) - adet[o.id];
-    const kontrol = girilen.length ? (girilen.every((o) => fark[o.id] === 0) ? 'esit' : 'fark') : top > 0 ? 'bekliyor' : 'yok';
+    const ekli = Array.isArray(fatura?.ekler) && fatura.ekler.length > 0;
+    let kontrol = top > 0 ? 'bekliyor' : 'yok';
+    if (girilen.length) kontrol = girilen.every((o) => fark[o.id] === 0) ? 'esit' : 'fark';
+    else if (ekli) kontrol = 'adet_eksik';
     return { ay, adet, toplam: top, gunSay, otoGun, fatura, girilen, fark, kontrol, faturaToplam: girilen.reduce((t, o) => t + sayi(fatura[o.id]), 0) };
   }
   /* Kaydı olan bütün aylar (eskiden yeniye). */
@@ -207,6 +210,7 @@
     const fark = d.kayitlar('fatura').filter((f) => ayOzet(d, f.ay).kontrol === 'fark').length;
     return [eksik && { metin: (NT.dil?.m("{0} günün yemek sayısı girilmedi", eksik) ?? `${eksik} günün yemek sayısı girilmedi`), sekme: 'takvim' },
       gecen.kontrol === 'bekliyor' && { metin: (NT.dil?.m("{0} yemek faturası girilmedi", ayAdi(gecen.ay)) ?? `${ayAdi(gecen.ay)} yemek faturası girilmedi`), sekme: 'faturalar' },
+      gecen.kontrol === 'adet_eksik' && { metin: (NT.dil?.m("{0} yemek faturasının öğün adetleri eksik", ayAdi(gecen.ay)) ?? `${ayAdi(gecen.ay)} yemek faturasının öğün adetleri eksik`), sekme: 'faturalar' },
       fark && { metin: (NT.dil?.m("{0} ayda yemek faturası farkı", fark) ?? `${fark} ayda yemek faturası farkı`), sekme: 'faturalar' }].filter(Boolean);
   }
 

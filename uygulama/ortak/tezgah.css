@@ -239,6 +239,14 @@
 .tz-hizli { display: flex; gap: 8px; flex-wrap: wrap; }
 .tz-panel-alt { display: flex; align-items: center; gap: 10px; padding: 16px 26px; border-top: 1px solid var(--cizgi); }
 .tz-panel-alt .bosluk { flex: 1; }
+/* Telefonda (Onur'un önerisi, 02.12.2026): uzun kaydet yazısı ("Düzeltmeleri kaydet") pencereden taşmasın. Adım sayısı üstteki
+   çubukta zaten görünür; alttaki yazı gizlenir, ana düğme kalan genişliği alır ve gerekirse iki satıra iner. */
+@media (max-width: 520px) {
+  .tz-panel-alt { padding: 12px 14px; gap: 8px; }
+  .tz-panel-alt .bosluk, .tz-panel-alt > .kucuk.soluk { display: none; }
+  .tz-panel-alt .tz-buyuk { padding: 12px 14px; font-size: 15px; }
+  .tz-panel-alt .ana-d { flex: 1 1 0; min-width: 0; justify-content: center; white-space: normal; line-height: 1.2; text-align: center; }
+}
 .tz-buyuk { padding: 13px 26px; font-size: 16px; border-radius: 14px; }
 .tz-ozet { font: 600 22px/1.45 var(--baslik); margin: 0 0 22px; }
 .tz-ozet em { font-style: normal; color: var(--ana); }

@@ -48,6 +48,7 @@
     yoklama: { ad: 'Yoklama', tablo: 'olaylar_yoklama', ek: '-yoklama' },
     klips: { ad: 'Klips Takip', tablo: 'olaylar_klips', ek: '-klips' },
     enerji: { ad: 'Enerji', tablo: 'olaylar_enerji', ek: '-enerji' },
+    tedarik: { ad: 'Tedarik Takip', tablo: 'olaylar_tedarik', ek: '-tedarik' },
     personel: { ad: 'Personel', tablo: 'olaylar_personel', ek: '-personel' },
     uretim: { ad: 'Üretim', tablo: 'olaylar_uretim', ek: '-uretim' },
     uretimstok: { ad: 'Üretim Stoku', tablo: 'olaylar_uretim_stok', ek: '-uretim-stok' },
@@ -153,7 +154,7 @@
         if (!this.hesap.sifreBelirlendi) return this.durumYap('sifre');
         // Önceki sürümün hesaplar arasında paylaşılan çevrimdışı kopyalarını bırakma.
         await Promise.all([...Object.values(MODULLER).map(onbellekAdi), personelYemekOnbellek].map(idbSil));
-        if (M.depoYok || (M.id === 'su' && NT.c.gercekHesap()?.yetki.su === 'yok')
+        if (M.depoYok || (M.id === 'tedarik' && !NT.c.tedarikYetkili()) || (M.id === 'su' && NT.c.gercekHesap()?.yetki.su === 'yok')
           || (M.id === 'yoklama' && !NT.c.personelAraciAcik('yoklama'))) return this.durumYap('hazir');
         await this.bulutAc();
       } catch (e) {

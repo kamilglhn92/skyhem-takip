@@ -3,11 +3,13 @@
   'use strict';
   const NT = window.NT;
   const cevir = NT.dil.t;
-  const { html, useState } = window.htmPreact;
-  const { Ikon, Modal, Alan, AdetGirdi, BosDurum, Ekler, BelgeKutusu, GecmisBolumu, KisiSec, bildir, onayla } = NT.ui;
+  const { html, useState, useRef } = window.htmPreact;
+  const { Ikon, Modal, Alan, AdetGirdi, BosDurum, BelgeKutusu, GecmisBolumu, KisiSec, bildir, onayla } = NT.ui;
   /* Su fişi bu tarihten sonraki teslimatlarda beklenir; eski teslimatların fişi yok. */
   const FIS_BASLANGIC = '2026-11-05';
-  const fisEksik = (t) => t.tarih >= FIS_BASLANGIC && !(t.fisBelge || []).length;
+  const gelenKalemler = (t) => S.URUNLER.filter((u) => sayi(t[u.id]) > 0);
+  const fisEksik = (s, teslimler) => !s.fisBelge?.length && !teslimler.some((t) => t.fisBelge?.length)
+    && teslimler.some((t) => t.tarih >= FIS_BASLANGIC);
   const K = NT.kabuk;
   const S = NT.su;
   const { bugun, uid, sayi, tarihYaz, gunFarki, ara, AYLAR } = NT.c;
@@ -40,8 +42,9 @@
     return html`<span class=${'rozet ' + r}><${Ikon} ad=${ik} />${cevir(ad)}</span>`;
   }
   function KontrolRozeti({ x, buAy }) {
-    if (x.kontrol === 'esit') return html`<span class="rozet iyi"><${Ikon} ad="daire_tik" />${cevir("Eşleşiyor")}</span>`;
+    if (x.kontrol === 'esit') return html`<span class="rozet iyi"><${Ikon} ad="tik" />${cevir("Eşleşiyor")}</span>`;
     if (x.kontrol === 'fark') return html`<span class="rozet yok"><${Ikon} ad="uyari" />${cevir("Fark var")}</span>`;
+    if (x.kontrol === 'dogrula') return html`<span class="rozet kritik"><${Ikon} ad="belge" />${cevir('Tutar doğrulanacak', 'Amount to verify')}</span>`;
     if (x.kontrol === 'bekliyor') return x.ay === buAy ? html`<span class="rozet bilgi"><${Ikon} ad="saat" />${cevir("Ay sürüyor")}</span>` : html`<span class="rozet kritik"><${Ikon} ad="fatura" />${cevir("Fatura bekleniyor")}</span>`;
     return html`<span class="soluk">—</span>`;
   }
@@ -88,7 +91,9 @@
       <div class="alt">
         ${x.acik ? html`<button class="d ana-d kucuk-d" onClick=${() => teslimAc(s)}><${Ikon} ad="tik" boyut=${15} />${cevir("Geldi")}</button>`
           : html`<span class="soluk kucuk">${x.teslimler.length > 1 ? NT.dil.m("{0} teslimatta geldi", x.teslimler.length) : s.notlar || ''}</span>`}
-        ${x.teslimler.filter(fisEksik).length > 0 && html`<button class="tz-alarm" style="border:0;cursor:pointer" onClick=${() => teslimAc(s, x.teslimler.find(fisEksik))}><${Ikon} ad="uyari" />${cevir("Su fişi yok")}</button>`}
+        ${s.fisBelge?.[0] ? html`<button class="d kucuk-d" onClick=${() => NT.ui.ekAc(s.fisBelge[0])}><${Ikon} ad="belge" />${cevir('Fişi aç','Open receipt')}</button>`
+          : !s.iptal && html`<button class=${fisEksik(s,x.teslimler) ? 'd kucuk-d su-fis-eksik' : 'd kucuk-d'} onClick=${() => siparisAc(s)}>
+            <${Ikon} ad="belge" />${cevir('Fiş ekle','Add receipt')}</button>`}
         <span class="bosluk" />
         ${s.iptal && html`<button class="d hayalet kucuk-d" onClick=${() => depo().kaydet([{ c: 'siparis', k: s.id, v: { iptal: false } }])}><${Ikon} ad="geri" boyut=${15} />${cevir("İptali geri al")}</button>`}
         ${x.acik && !x.teslimler.length && html`<button class="d hayalet kucuk-d" onClick=${() => iptalEt(s)}><${Ikon} ad="kapat" boyut=${15} />${cevir("İptal et")}</button>`}
@@ -116,6 +121,7 @@
     const [f, setF] = useState(() => (kayit ? { ...kayit, kisi: kayit.kisi || '', notlar: kayit.notlar || '' } : { tarih: bugun(), kisi: '', ...S.sonAdetler(d), notlar: '' }));
     const [denendi, setDenendi] = useState(false);
     const [mesgul, setMesgul] = useState(false);
+    const [fisYukleniyor, setFisYukleniyor] = useState(false);
     const s = (k) => (v) => setF((p) => ({ ...p, [k]: v }));
     const fiyat = S.fiyatBul(d, f.tarih || bugun());
     const tutar = S.URUNLER.reduce((t, u) => t + sayi(f[u.id]) * sayi(fiyat && fiyat[u.id]), 0) * (1 + sayi(fiyat && fiyat.kdv) / 100);
@@ -127,13 +133,14 @@
 
     async function kaydet(whatsapp) {
       setDenendi(true);
-      if (bos || !f.tarih || kisiEksik) return;
+      if (bos || !f.tarih || kisiEksik || fisYukleniyor) return;
       // Pencere tıklamayla aynı anda açılmalı; yoksa tarayıcı açılır pencereyi engeller.
       if (whatsapp) { window.open(S.whatsappAdresi(d, metin), '_blank'); navigator.clipboard?.writeText(metin).catch(() => {}); }
       setMesgul(true);
       try {
         const v = { tarih: f.tarih, kisi: f.kisi.trim(), damacana: sayi(f.damacana), bardak: sayi(f.bardak), limonata: sayi(f.limonata), notlar: f.notlar.trim() };
         if (kayit) {
+          if (f.fisBelge?.[0]?.dosya !== kayit.fisBelge?.[0]?.dosya) v.fisBelge = f.fisBelge || [];
           await d.kaydet([{ c: 'siparis', k: kayit.id, v }]);
           bildir(NT.dil.m("{0} güncellendi.", kayit.no));
         } else {
@@ -149,7 +156,7 @@
       if (await K.sil('siparis', kayit, kayit.no)) kapat();
     };
     return html`<${Modal} genis baslik=${kayit ? NT.dil.m("Sipariş {0}", kayit.no) : cevir("Su sipariş et")} kapat=${kapat} sag=${x && html`<${DurumRozeti} ad=${x.ad} />`}
-      alt=${kayit ? html`<${K.FormAlt} kayit=${kayit} sil=${silFn} kapat=${kapat} kaydet=${() => kaydet(false)} mesgul=${mesgul}
+      alt=${kayit ? html`<${K.FormAlt} kayit=${kayit} sil=${silFn} kapat=${kapat} kaydet=${() => kaydet(false)} mesgul=${mesgul || fisYukleniyor}
           ek=${x.acik && html`<button class="d" onClick=${() => { kapat(); teslimAc(kayit); }}><${Ikon} ad="tik" />${cevir("Geldi")}</button>`} />`
         : html`<button class="d hayalet" onClick=${kapat}>${cevir("Vazgeç")}</button>
           <button class="d" disabled=${mesgul} onClick=${() => kaydet(false)}><${Ikon} ad="tik" />${cevir("Yalnızca kaydet")}</button>
@@ -166,11 +173,9 @@
         ${!kayit && html`<div class="s12 su-mesaj"><div class="su-mesaj-bas"><${Ikon} ad="whatsapp" boyut=${16} /><b>${cevir("WhatsApp mesajı")}</b>
             <span class="soluk kucuk">${a.tedarikci || cevir("Su firması")}${a.telefon ? ' · ' + a.telefon : cevir(" · numara Ayarlar’da girilmemiş, kişiyi WhatsApp’ta siz seçersiniz")}</span></div>
           <div class="su-balon">${metin}</div></div>`}
-        ${kayit && html`<div class="s12 form-bolum">${cevir("Teslimatlar")}</div>
-          <div class="s12">${x.teslimler.length ? html`<div class="tablo-kap"><table class="tablo"><thead><tr><th>${cevir("Tarih")}</th><th class="sag">${cevir("Damacana")}</th><th class="sag">${cevir("Bardak koli")}</th><th class="sag">${cevir("Limonata")}</th><th class="sag">${cevir("Litre")}</th><th class="sag">${cevir("Tutar")}</th><th>${cevir("Not")}</th></tr></thead><tbody>
-            ${x.teslimler.map((t) => html`<tr class="tik" onClick=${() => teslimAc(kayit, t)}><td>${tarihYaz(t.tarih)}</td><td class="sag sayi">${sayi(t.damacana) || '—'}</td><td class="sag sayi">${sayi(t.bardak) || '—'}</td><td class="sag sayi">${sayi(t.limonata) || '—'}</td>
-              <td class="sag sayi">${lt(S.litre(d, t))}</td><td class="sag sayi">${tl(S.teslimTutar(d, t).toplam)}</td><td class="kucuk">${t.notlar || ''}</td></tr>`)}
-          </tbody></table></div>` : html`<p class="soluk" style="margin:0">${cevir("Henüz teslimat yok. Su gelince “Geldi” ile işaretleyin.")}</p>`}</div>
+        ${kayit && html`<div class="s12"><${SiparisFisKutusu} ekler=${f.fisBelge} degis=${s('fisBelge')} yuklemeDegis=${setFisYukleniyor} /></div>
+          <div class="s12 form-bolum">${cevir("Teslimatlar")}</div>
+          <div class="s12">${x.teslimler.length ? html`<${TeslimKartlari} liste=${x.teslimler} />` : html`<p class="soluk" style="margin:0">${cevir("Henüz teslimat yok. Su gelince “Geldi” ile işaretleyin.")}</p>`}</div>
           ${(kayit.iptal || kayit.kapandi) && html`<div class="s12 uyari-kutu bilgi"><${Ikon} ad="bilgi" /><span>${kayit.iptal ? NT.dil.m("İptal edildi{0}{1}", kayit.iptalTarihi ? ' · ' + tarihYaz(kayit.iptalTarihi) : '', kayit.iptalNeden ? ' · ' + kayit.iptalNeden : '') : NT.dil.m("Kalanı kapatıldı{0}", kayit.kapanisNot ? ' · ' + kayit.kapanisNot : '')}</span></div>`}
           <${GecmisBolumu} kayit=${kayit} />`}
         <button type="submit" class="gizli" />
@@ -179,6 +184,29 @@
   }
   const siparisAc = (s) => K.ac(SiparisFormu, { kayit: s });
   const yeniSiparis = () => K.ac(SiparisFormu, {});
+  function SiparisFisKutusu({ ekler, degis, yuklemeDegis }) {
+    return html`<${BelgeKutusu} tekDosya baslik=${cevir('Sipariş fişi','Order receipt')} ekler=${ekler || []}
+      degis=${degis} yuklemeDegis=${yuklemeDegis} ipucu=${cevir('Siparişin tamamı için bir görsel veya PDF.','One image or PDF for the whole order.')} />`;
+  }
+  function TeslimKartlari({ liste }) {
+    const d = depo();
+    return html`<div class="su-teslim-kartlari">${liste.map((t) => {
+      const siparis = d.kayit('siparis',t.siparis);
+      if (!siparis) return null;
+      const tutar = S.teslimTutar(d,t);
+      return html`<article class="su-teslim-karti" key=${t.id}>
+        <header><div><time dateTime=${t.tarih}>${tarihYaz(t.tarih)}</time><span>${siparis.no}</span></div><b>${tl(tutar.toplam)}</b></header>
+        <ul>${gelenKalemler(t).map((u) => html`<li key=${u.id}>
+          <span><b>${cevir(u.ad)}</b><small>${t[u.id]} ${cevir(u.birim)}${tutar.fiyat ? ' · '+tl(sayi(tutar.fiyat[u.id]))+' / '+cevir(u.birim) : ''}</small></span>
+        </li>`)}</ul>
+        <footer><span>${t.notlar || lt(S.litre(d,t))}</span><span class="su-teslim-eylem">
+          ${[...(siparis.fisBelge || []), ...(t.fisBelge || [])].map((ek) => html`<button class="d kucuk-d" type="button" key=${ek.dosya} title=${ek.ad}
+            onClick=${() => NT.ui.ekAc(ek)}><${Ikon} ad="belge" boyut=${14} />${cevir('Fişi aç','Open receipt')}</button>`)}
+          <button class="d kucuk-d" type="button" onClick=${() => teslimAc(siparis,t)}><${Ikon} ad="kalem" />${cevir('Teslimatı düzenle','Edit delivery')}</button>
+        </span></footer>
+      </article>`;
+    })}</div>`;
+  }
 
   /* ---------------- "Geldi": teslimat girişi (kısmi teslim olabilir) ---------------- */
   function TeslimPenceresi({ siparis, kayit, kapat }) {
@@ -187,8 +215,10 @@
     // Düzenlemede bu teslimat "daha önce gelen"den düşülür ki kalan doğru görünsün.
     const onceki = (u) => x.gelen[u] - (kayit ? sayi(kayit[u]) : 0);
     const kalanIlk = (u) => Math.max(0, sayi(siparis[u]) - onceki(u));
-    const [f, setF] = useState(() => (kayit ? { tarih: kayit.tarih, kisi: kayit.kisi || '', fisBelge: kayit.fisBelge || [], damacana: sayi(kayit.damacana), bardak: sayi(kayit.bardak), limonata: sayi(kayit.limonata), notlar: kayit.notlar || '' }
-      : { tarih: bugun(), kisi: '', fisBelge: [], damacana: kalanIlk('damacana'), bardak: kalanIlk('bardak'), limonata: kalanIlk('limonata'), notlar: '' }));
+    const [f, setF] = useState(() => (kayit ? { tarih: kayit.tarih, kisi: kayit.kisi || '', damacana: sayi(kayit.damacana), bardak: sayi(kayit.bardak), limonata: sayi(kayit.limonata), notlar: kayit.notlar || '' }
+      : { tarih: bugun(), kisi: '', damacana: kalanIlk('damacana'), bardak: kalanIlk('bardak'), limonata: kalanIlk('limonata'), notlar: '' }));
+    const [fisler, setFisler] = useState(() => siparis.fisBelge || []);
+    const [fisYukleniyor, setFisYukleniyor] = useState(false);
     const [kapatSec, setKapatSec] = useState(false);
     const [denendi, setDenendi] = useState(false);
     const s = (k) => (v) => setF((p) => ({ ...p, [k]: v }));
@@ -197,11 +227,14 @@
     const eksik = S.URUNLER.filter((u) => sayi(f[u.id]) < kalanIlk(u.id)).map((u) => ({ u, n: kalanIlk(u.id) - sayi(f[u.id]) }));
     async function kaydet() {
       setDenendi(true);
-      if (bos || !f.tarih || kisiEksik) return;
-      if (!kayit && !f.fisBelge.length && !(await onayla(cevir("Su fişinin görseli yüklenmedi. Yine de kaydedilsin mi?"), { baslik: cevir("Su fişi yok"), evet: cevir("Yine de kaydet") }))) return;
-      const v = { siparis: siparis.id, tarih: f.tarih, kisi: f.kisi.trim(), fisBelge: f.fisBelge, damacana: sayi(f.damacana), bardak: sayi(f.bardak), limonata: sayi(f.limonata), notlar: f.notlar.trim() };
+      if (bos || !f.tarih || kisiEksik || fisYukleniyor) return;
+      if (!kayit && fisEksik({fisBelge:fisler},[...x.teslimler,f]) && !(await onayla(cevir('Siparişin fişi yüklenmedi. Yine de kaydedilsin mi?', 'The order receipt is missing. Save anyway?'), { baslik: cevir("Su fişi yok"), evet: cevir("Yine de kaydet") }))) return;
+      const v = { siparis: siparis.id, tarih: f.tarih, kisi: f.kisi.trim(), damacana: sayi(f.damacana), bardak: sayi(f.bardak), limonata: sayi(f.limonata), notlar: f.notlar.trim() };
       const ops = [{ c: 'teslim', k: kayit ? kayit.id : uid(), v }];
-      if (!kayit && kapatSec && eksik.length) ops.push({ c: 'siparis', k: siparis.id, v: { kapandi: true, kapanisNot: 'Kalanı gelmedi' } });
+      const guncelleme = {};
+      if (fisler[0]?.dosya !== siparis.fisBelge?.[0]?.dosya) guncelleme.fisBelge = fisler;
+      if (!kayit && kapatSec && eksik.length) Object.assign(guncelleme,{ kapandi:true,kapanisNot:'Kalanı gelmedi' });
+      if (Object.keys(guncelleme).length) ops.push({ c:'siparis', k:siparis.id, v:guncelleme });
       await d.kaydet(ops);
       const kalanYazi = eksik.map((e) => `${e.n} ${cevir(e.u.birim)}`).join(' + ');
       bildir(kayit ? cevir("Teslimat güncellendi.") : `${siparis.no}: ${S.liste(v)} ${cevir('geldi', 'delivered')}${eksik.length ? (kapatSec ? ' · ' + cevir('sipariş kapatıldı', 'order closed') : ' · ' + NT.dil.m('{0} bekleniyor', kalanYazi)) : ''}.`);
@@ -209,7 +242,7 @@
     }
     const silFn = async () => (await K.sil('teslim', kayit, NT.dil.m('{0} teslimatı', tarihYaz(kayit.tarih)))) && kapat();
     return html`<${Modal} baslik=${kayit ? NT.dil.m("Teslimat · {0}", siparis.no) : NT.dil.m("Su geldi · {0}", siparis.no)} kapat=${kapat}
-      alt=${html`<${K.FormAlt} kayit=${kayit} sil=${silFn} kapat=${kapat} kaydet=${kaydet} kaydetYazi=${kayit ? cevir("Kaydet") : cevir("Geldi olarak kaydet")} />`}>
+      alt=${html`<${K.FormAlt} kayit=${kayit} sil=${silFn} kapat=${kapat} kaydet=${kaydet} mesgul=${fisYukleniyor} kaydetYazi=${kayit ? cevir("Kaydet") : cevir("Geldi olarak kaydet")} />`}>
       <form class="modal-ic form-izgara" onSubmit=${(e) => { e.preventDefault(); kaydet(); }}>
         <div class="s12 soluk">${cevir("Sipariş:")} ${tarihYaz(siparis.tarih)} · ${S.liste(siparis) || '—'}</div>
         <div class="s12 su-urunler">${S.URUNLER.map((u, i) => html`<${UrunAdet} key=${u.id} u=${u} deger=${f[u.id]} degis=${s(u.id)} odak=${i === 0}
@@ -218,7 +251,7 @@
         <${Alan} etiket=${cevir("Geliş tarihi")} sinif="s4" ipucu=${cevir("Fatura dönemi bu tarihin ayıdır")} hata=${denendi && !f.tarih && 'Tarih seçin'}><input class="girdi" type="date" value=${f.tarih} onInput=${(e) => s('tarih')(e.target.value)} /><//>
         <${Alan} etiket=${cevir("Not")} sinif="s8"><input class="girdi" value=${f.notlar} onInput=${(e) => s('notlar')(e.target.value)} placeholder=${cevir("Örn: Kalan 5 koli Salı gelecek")} /><//>
         <${Alan} etiket=${cevir("Teslim alan")} sinif="s4" hata=${denendi && kisiEksik && 'Kişiyi seçin'}><${KisiSec} etiket=${cevir("Teslim alan")} deger=${f.kisi} degis=${s('kisi')} liste=${NT.ui.kisiListesi([...d.kayitlar('siparis'), ...d.kayitlar('teslim'), ...d.kayitlar('fatura'), ...d.kayitlar('fiyat')].map((r) => r.kisi))} /><//>
-        <div class="s8"><${BelgeKutusu} foto kamera baslik=${cevir("Su fişi")} ekler=${f.fisBelge} degis=${s('fisBelge')} ipucu=${cevir("Su fişinin fotoğrafı")} /></div>
+        <div class="s12"><${SiparisFisKutusu} ekler=${fisler} degis=${setFisler} yuklemeDegis=${setFisYukleniyor} /></div>
         ${!kayit && eksik.length > 0 && !bos && html`<div class="s12 uyari-kutu kritik"><${Ikon} ad="uyari" /><span>
           ${cevir("Eksik geldi:")} <b>${eksik.map((e) => `${e.n} ${cevir(e.u.birim)}`).join(' + ')}</b> ${cevir("bekleniyor olarak kalacak.")}
           <label style="display:flex;gap:8px;align-items:center;margin-top:6px;cursor:pointer"><input type="checkbox" checked=${kapatSec} onChange=${(e) => setKapatSec(e.target.checked)} />${cevir("Kalanı gelmeyecek — siparişi kapat")}</label></span></div>`}
@@ -242,22 +275,49 @@
     const d = depo();
     const x = S.aylar(d).find((y) => y.ay === ay) || { ay, adet: S.bosAdet(), tutar: S.bosAdet(), haric: 0, kdv: 0, toplam: 0, litre: 0, teslimler: [], fatura: null };
     const fk = x.fatura;
-    const [f, setF] = useState({ tutar: fk && fk.tutar !== '' && fk.tutar != null ? String(fk.tutar).replace('.', ',') : '', faturaNo: fk?.faturaNo || '', faturaTarihi: fk?.faturaTarihi || '', kisi: fk?.kisi || '', notlar: fk?.notlar || '', ekler: fk?.ekler || [] });
+    const [f, setF] = useState({ tutar: fk && fk.tutar !== '' && fk.tutar != null ? String(fk.tutar).replace('.', ',') : '', faturaNo: fk?.faturaNo || '', faturaTarihi: fk?.faturaTarihi || '', kisi: fk?.kisi || b.kullanici || '', notlar: fk?.notlar || '', ekler: fk?.ekler || [], pdfDosya:fk?.pdfDosya || '' });
     const [denendi, setDenendi] = useState(false);
+    const [okuma, setOkuma] = useState('');
+    const [mesgul, setMesgul] = useState(false);
+    const [dosyaHatasi, setDosyaHatasi] = useState('');
+    const dosyaGirdisi = useRef();
+    const islem = useRef(false);
     const s = (k) => (v) => setF((p) => ({ ...p, [k]: v }));
+    const pdf = S.faturaPdf(f);
     const girildi = String(f.tutar).trim() !== '';
-    const fark = girildi ? sayi(f.tutar) - x.toplam : 0;
+    const tutar = Number(String(f.tutar).trim().replace(/\./g,'').replace(',','.'));
+    const tutarGecerli = !girildi || (Number.isFinite(tutar) && /^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d{1,2})?$/.test(String(f.tutar).trim()));
+    const fark = girildi && tutarGecerli ? tutar - x.toplam : 0;
     /* Tutar girildiyse tarih ve kişi zorunlu; kişisi olmayan eski faturada kişi aranmaz. */
     const tarihEksik = girildi && !f.faturaTarihi && (!fk || fk.faturaTarihi);
     const kisiEksik = girildi && !f.kisi.trim() && (!fk || fk.kisi);
+    async function pdfYukle(dosya) {
+      if (!dosya || islem.current) return;
+      setDosyaHatasi('');
+      islem.current = true; setMesgul(true);
+      try {
+        if (!/\.pdf$/i.test(dosya.name) || !/^%PDF-/.test(await dosya.slice(0,5).text())) {
+          setDosyaHatasi(cevir('Geçerli bir PDF seçin.','Choose a valid PDF.'));
+          return;
+        }
+        const [ek, okunan] = await Promise.all([
+          d.ekYaz(dosya),
+          NT.enerjiFatura.ogeleriOku(dosya,{tumSayfalar:true}).then(NT.suFatura.oku).catch(() => ({})),
+        ]);
+        setF((p) => ({ ...p, pdfDosya:ek.dosya, ekler:[...p.ekler.filter((k) => k.dosya !== pdf?.dosya),ek],
+          tutar:okunan.tutar == null ? '' : String(okunan.tutar).replace('.',','),
+          faturaNo:okunan.faturaNo || '', faturaTarihi:okunan.faturaTarihi || '' }));
+        setOkuma(okunan.tutar == null ? 'dogrula' : 'okundu');
+      } catch (e) { setDosyaHatasi(e.message); }
+      finally { islem.current = false; setMesgul(false); }
+    }
     async function kaydet() {
       setDenendi(true);
-      if (tarihEksik || kisiEksik) return;
-      await d.kaydet([{ c: 'fatura', k: fk ? fk.id : S.faturaAnahtari(ay), v: { ay, tutar: girildi ? sayi(f.tutar) : '', faturaNo: f.faturaNo.trim(), faturaTarihi: f.faturaTarihi, kisi: f.kisi.trim(), notlar: f.notlar, ekler: f.ekler } }]);
+      if (islem.current || tarihEksik || kisiEksik || !tutarGecerli || (!fk && !pdf)) return;
+      await d.kaydet([{ c: 'fatura', k: fk ? fk.id : S.faturaAnahtari(ay), v: { ay, tutar: girildi ? tutar : '', faturaNo: f.faturaNo.trim(), faturaTarihi: f.faturaTarihi, kisi: f.kisi.trim(), notlar: f.notlar, ekler: f.ekler, pdfDosya:f.pdfDosya } }]);
       bildir(!girildi ? NT.dil.m("{0} kaydedildi.", S.ayAdi(ay)) : Math.abs(fark) < 0.01 ? NT.dil.m("{0} faturası eşleşiyor.", S.ayAdi(ay)) : `${S.ayAdi(ay)}: fatura hesaptan ${tl(Math.abs(fark))} ${fark > 0 ? 'fazla' : 'eksik'}.`, Math.abs(fark) >= 0.01 && girildi ? { tur: 'hata' } : {});
       kapat();
     }
-    const liste = S.fiyatlar(d);
     return html`<${Modal} genis baslik=${NT.dil.m("{0} · fatura kontrolü", S.ayAdi(ay))} kapat=${kapat}
       alt=${html`<${K.FormAlt} kayit=${fk} sil=${async () => (await K.sil('fatura', fk, NT.dil.m('{0} faturası', S.ayAdi(ay)))) && kapat()} kapat=${kapat} kaydet=${kaydet} />`}>
       <form class="modal-ic form-izgara" onSubmit=${(e) => { e.preventDefault(); kaydet(); }}>
@@ -266,22 +326,31 @@
           <div><small>${cevir("Hesaplanan (KDV dahil)")}</small><b>${tl(x.toplam)}</b><span>${x.kdv ? NT.dil.m("KDV {0}", tl(x.kdv)) : cevir("KDV yok")}</span></div>
           <div><small>${cevir("Su")}</small><b>${lt(x.litre)}</b><span>${x.teslimler.length} ${cevir("teslimat")}</span></div>
         </div>
-        <${Alan} etiket=${cevir("Fatura tutarı (KDV dahil, ₺)")} sinif="s4" ipucu=${cevir("Gelen faturadaki toplam")}><input class="girdi sayi" inputmode="decimal" value=${f.tutar} onInput=${(e) => s('tutar')(e.target.value)} autofocus placeholder=${K.sayiYaz(x.toplam, 2)} /><//>
-        <${Alan} etiket=${cevir("Fatura no")} sinif="s4"><input class="girdi mono" value=${f.faturaNo} onInput=${(e) => s('faturaNo')(e.target.value)} /><//>
-        <${Alan} etiket=${cevir("Fatura tarihi")} sinif="s4" hata=${denendi && tarihEksik && 'Tarih seçin'}><input class="girdi" type="date" value=${f.faturaTarihi} onInput=${(e) => s('faturaTarihi')(e.target.value)} /><//>
-        ${girildi && html`<div class=${'s12 uyari-kutu ' + (Math.abs(fark) < 0.01 ? 'iyi' : 'yok')}><${Ikon} ad=${Math.abs(fark) < 0.01 ? 'daire_tik' : 'uyari'} /><span>
+        <div class="s12 su-fatura-pdf belge-kutu" onDragOver=${(e) => e.preventDefault()}
+          onDrop=${(e) => { e.preventDefault(); pdfYukle(e.dataTransfer.files[0]); }}>
+          <div class="belge-bas"><${Ikon} ad="belge" /><b>${cevir('Aylık fatura PDF’i','Monthly invoice PDF')}</b></div>
+          <div class="belge-alt"><button class="d ana-d" type="button" disabled=${mesgul} onClick=${() => dosyaGirdisi.current.click()}>
+            <${Ikon} ad="yukle" />${cevir(mesgul ? 'PDF okunuyor…' : pdf ? 'PDF’yi değiştir' : 'PDF yükle')}</button>
+            ${pdf && html`<button class="d" type="button" onClick=${() => NT.ui.ekAc(pdf)}><${Ikon} ad="belge" />${pdf.ad}</button>`}
+            <input ref=${dosyaGirdisi} class="gizli" type="file" accept=".pdf,application/pdf" aria-label=${cevir('Aylık fatura PDF’i','Monthly invoice PDF')}
+              onChange=${(e) => { const dosya = e.currentTarget.files[0]; e.currentTarget.value = ''; pdfYukle(dosya); }} />
+          </div>
+          ${(dosyaHatasi || (denendi && !fk && !pdf)) && html`<p class="hata-yazi" role="alert">${dosyaHatasi || cevir('Bu aya ait fatura PDF’ini yükleyin.','Upload the invoice PDF for this month.')}</p>`}
+          ${okuma === 'okundu' && html`<p class="soluk" role="status">${cevir('Tutar PDF’den alındı. Kaydetmeden önce kontrol edin.','The amount was read from the PDF. Check it before saving.')}</p>`}
+          ${(okuma === 'dogrula' || (pdf && !girildi && !mesgul)) && html`<p class="soluk" role="status">${cevir('Tutar PDF’den belirlenemedi. Dosyayı kaydedip tutarı daha sonra doğrulayabilirsiniz.','The amount could not be determined from the PDF. You can save the document and verify the amount later.')}</p>`}
+        </div>
+        <${Alan} etiket=${cevir("Fatura tutarı (KDV dahil, ₺)")} sinif="s4" ipucu=${cevir("PDF’deki toplamı doğrulayın",'Verify the PDF total')}
+          hata=${denendi && !tutarGecerli && cevir('Geçerli bir tutar yazın.','Enter a valid amount.')}><input class="girdi sayi" aria-label=${cevir("Fatura tutarı (KDV dahil, ₺)")} inputmode="decimal" value=${f.tutar} onInput=${(e) => s('tutar')(e.target.value)} /><//>
+        <${Alan} etiket=${cevir("Fatura no")} sinif="s4"><input class="girdi mono" aria-label=${cevir("Fatura no")} value=${f.faturaNo} onInput=${(e) => s('faturaNo')(e.target.value)} /><//>
+        <${Alan} etiket=${cevir("Fatura tarihi")} sinif="s4" hata=${denendi && tarihEksik && 'Tarih seçin'}><input class="girdi" type="date" aria-label=${cevir("Fatura tarihi")} value=${f.faturaTarihi} onInput=${(e) => s('faturaTarihi')(e.target.value)} /><//>
+        ${girildi && tutarGecerli && html`<div class=${'s12 uyari-kutu ' + (Math.abs(fark) < 0.01 ? 'iyi' : 'yok')}><${Ikon} ad=${Math.abs(fark) < 0.01 ? 'daire_tik' : 'uyari'} /><span>
           ${Math.abs(fark) < 0.01 ? html`<b>${cevir("Eşleşiyor.")}</b> ${cevir("Fatura, teslimatların tutarıyla aynı.")}` : html`<b>${cevir("Fark var: fatura")} ${tl(Math.abs(fark))} ${fark > 0 ? cevir("fazla") : cevir("eksik")}.</b> ${cevir("Aşağıdaki teslimatları ve Fiyatlar sayfasını kontrol edin.")}`}</span></div>`}
         <${Alan} etiket=${cevir("Giren")} sinif="s4" hata=${denendi && kisiEksik && 'Kişiyi seçin'}><${KisiSec} etiket=${cevir("Giren")} deger=${f.kisi} degis=${s('kisi')} liste=${NT.ui.kisiListesi([...d.kayitlar('siparis'), ...d.kayitlar('teslim'), ...d.kayitlar('fatura'), ...d.kayitlar('fiyat')].map((r) => r.kisi))} /><//>
         <${Alan} etiket=${cevir("Not")} sinif="s8"><input class="girdi" value=${f.notlar} onInput=${(e) => s('notlar')(e.target.value)} /><//>
-        <${Alan} etiket=${cevir("Ekler")} ipucu=${cevir("Fatura PDF’i veya fotoğrafı (en fazla 8 MB)")}><${Ekler} ekler=${f.ekler} degis=${s('ekler')} /><//>
+        ${f.ekler.filter((ek) => ek.dosya !== pdf?.dosya).map((ek) => html`<button class="d s4" type="button" key=${ek.dosya} onClick=${() => NT.ui.ekAc(ek)}><${Ikon} ad="belge" />${ek.ad}</button>`)}
         <div class="s12 form-bolum">${cevir("Bu ayın teslimatları")}</div>
-        <div class="s12">${x.teslimler.length ? html`<div class="tablo-kap"><table class="tablo"><thead><tr><th>${cevir("Geliş")}</th><th>${cevir("Sipariş")}</th><th class="sag">${cevir("Damacana")}</th><th class="sag">${cevir("Bardak koli")}</th><th class="sag">${cevir("Limonata")}</th><th class="sag">${cevir("Birim fiyat")}</th><th class="sag">${cevir("Tutar")}</th></tr></thead><tbody>
-          ${x.teslimler.map((t) => { const sp = d.kayit('siparis', t.siparis); const h = S.teslimTutar(d, t, liste); return html`<tr class="tik" onClick=${() => teslimAc(sp, t)}>
-            <td>${tarihYaz(t.tarih)}</td><td><span class="etiket-kod">${sp.no}</span> <span class="soluk kucuk">${tarihYaz(sp.tarih)}</span></td>
-            <td class="sag sayi">${sayi(t.damacana) || '—'}</td><td class="sag sayi">${sayi(t.bardak) || '—'}</td><td class="sag sayi">${sayi(t.limonata) || '—'}</td>
-            <td class="sag kucuk soluk">${h.fiyat ? `${tl(sayi(h.fiyat.damacana))} / ${tl(sayi(h.fiyat.bardak))}${sayi(t.limonata) ? ` / ${tl(sayi(h.fiyat.limonata))}` : ''}` : '—'}</td><td class="sag sayi">${tl(h.toplam)}</td></tr>`; })}
-          <tr><td colspan="6"><b>${cevir("Toplam")}</b></td><td class="sag sayi"><b>${tl(x.toplam)}</b></td></tr>
-        </tbody></table></div>` : html`<p class="soluk" style="margin:0">${cevir("Bu ay teslimat yok.")}</p>`}</div>
+        <div class="s12">${x.teslimler.length ? html`<${TeslimKartlari} liste=${x.teslimler} />`
+          : html`<p class="soluk" style="margin:0">${cevir("Bu ay teslimat yok.")}</p>`}</div>
         ${fk && html`<${GecmisBolumu} kayit=${fk} />`}
         <button type="submit" class="gizli" />
       </form>
@@ -407,7 +476,14 @@
       ${liste.length ? html`<${KartIzgara} liste=${liste} />` : html`<div class="tz-kart"><p class="soluk" style="margin:0">${cevir("Bu süzgeçte sipariş yok.")}</p></div>`}`;
   }
 
-  /* ---------------- Faturalar (ay sonu karşılaştırma + litre) ---------------- */
+  /* ---------------- Faturalar (ay sonu karşılaştırma + litre) ----------------
+     2.4 yeniden tasarım: yıl şeridi (her ayın durumu tek bakışta), bekleyen işler, hareketli ayların satır kartları.
+     Satır kartında hesaplanan ve fatura tutarı yan yana çubukla karşılaştırılır. Tablo kullanılmaz. */
+  const FATURA_DURUM = {
+    esit: ['iyi', 'Eşleşiyor'], fark: ['yok', 'Fark var'], dogrula: ['kritik', 'Tutar doğrulanacak'],
+    bekliyor: ['kritik', 'Fatura bekleniyor'], suruyor: ['bilgi', 'Ay sürüyor'], yok: ['bos', 'Teslimat yok'], gelecek: ['gelecek', ''],
+  };
+  const faturaDurumu = (x, bgAy) => !x ? 'gelecek' : x.kontrol === 'bekliyor' && x.ay === bgAy ? 'suruyor' : x.kontrol;
   function Faturalar() {
     const d = depo();
     const bg = bugun();
@@ -418,27 +494,60 @@
     const satirlar = S.yilAylari(d, yil, hepsi);
     const top = (fn) => satirlar.reduce((t, x) => t + fn(x), 0);
     const faturali = satirlar.filter((x) => x.faturaVar);
+    const faturaTutari = (x) => (x.faturaVar ? sayi(x.fatura.tutar) : 0);
+    const isler = satirlar.filter((x) => ['fark', 'dogrula'].includes(x.kontrol) || (x.kontrol === 'bekliyor' && x.ay < bgAy));
+    const hareketli = satirlar.filter((x) => x.toplam > 0 || x.faturaVar || S.faturaPdf(x.fatura));
+    const gosterilen = [...(hareketli.length ? hareketli : satirlar.filter((x) => x.ay === bgAy))].reverse();
+    const enBuyuk = Math.max(1, ...gosterilen.map((x) => Math.max(x.toplam, faturaTutari(x))));
+    const isMetni = (x) => x.kontrol === 'fark' ? NT.dil.m(x.fark > 0 ? 'Fatura hesaptan {0} fazla. Teslimatları ve fiyatı kontrol edin.' : 'Fatura hesaptan {0} eksik. Teslimatları ve fiyatı kontrol edin.', tl(Math.abs(x.fark)))
+      : x.kontrol === 'dogrula' ? cevir('PDF yüklendi, tutar okunamadı. Tutarı faturadan girin.')
+      : NT.dil.m('Faturası yüklenmedi. Hesaplanan {0}.', tl(x.toplam));
+    const isDugmesi = (x) => cevir(x.kontrol === 'fark' ? 'Farkı incele' : x.kontrol === 'dogrula' ? 'Tutarı gir' : 'PDF yükle');
+    const Kiyas = ({ x }) => html`<span class="su-kiyas" aria-hidden="true">
+      <span><small>${cevir('Hesaplanan')}</small><i class=${x.toplam ? '' : 'bos'} style=${{ width: (x.toplam / enBuyuk) * 100 + '%' }} /><b>${x.toplam ? tl(x.toplam) : '—'}</b></span>
+      <span class=${'su-kiyas-fatura su-kiyas-' + x.kontrol}><small>${cevir('Fatura')}</small><i class=${x.faturaVar ? '' : 'bos'} style=${{ width: (faturaTutari(x) / enBuyuk) * 100 + '%' }} /><b>${x.faturaVar ? tl(faturaTutari(x)) : '—'}</b></span>
+    </span>`;
     return html`<${K.Selam} baslik=${cevir("Faturalar")} sag=${html`<button class="d" onClick=${() => excelFatura(satirlar, yil)}><${Ikon} ad="indir" boyut=${15} />Excel</button>
-        <select class="girdi kisa" value=${yil} onChange=${(e) => setYil(e.target.value)}>${yillar.map((y) => html`<option value=${y}>${y}</option>`)}</select>`}>
-        ${cevir("Her ay gelen sular, siparişin tarihindeki fiyatla hesaplanır. Ay sonunda gelen faturanın tutarını aya tıklayıp girin; tutmazsa kırmızı görünür.")}<//>
+        <select class="girdi kisa" aria-label=${cevir('Yıl')} value=${yil} onChange=${(e) => setYil(e.target.value)}>${yillar.map((y) => html`<option value=${y}>${y}</option>`)}</select>`}>
+        ${cevir("Ay sonu faturasını ilgili aya PDF olarak yükleyin. Fatura tutarı teslimat toplamıyla karşılaştırılır.")}<//>
       <div class="kpi-sira">
         <${K.Kpi} vurgu ikon="dolum" ad=${NT.dil.m('{0} su', yil)} deger=${K.sayiYaz(top((x) => x.litre))} birim="L" alt=${adetYazi({ damacana: top((x) => x.adet.damacana), bardak: top((x) => x.adet.bardak), limonata: top((x) => x.adet.limonata) })} />
         <${K.Kpi} ikon="fatura" ad="Hesaplanan" deger=${tl(top((x) => x.toplam))} alt=${cevir("KDV dahil")} />
-        <${K.Kpi} ikon="tik" ad="Girilen faturalar" deger=${tl(faturali.reduce((t, x) => t + sayi(x.fatura.tutar), 0))} alt=${NT.dil.m("{0} ay", faturali.length)} />
+        <${K.Kpi} ikon="tik" ad="Girilen faturalar" deger=${tl(faturali.reduce((t, x) => t + faturaTutari(x), 0))} alt=${NT.dil.m("{0} ay", faturali.length)} />
         <${K.Kpi} ikon="uyari" ad="Kontrol" deger=${satirlar.filter((x) => x.kontrol === 'fark').length} alt=${NT.dil.m("ayda fark · {0} ay fatura bekleniyor", satirlar.filter((x) => x.kontrol === 'bekliyor' && x.ay < bgAy).length)} />
       </div>
-      <${K.Kart}>
-        ${satirlar.length ? html`<div class="tablo-kap"><table class="tablo su-fatura-tablo"><thead><tr><th>${cevir("Dönem")}</th><th class="sag">${cevir("Damacana")}</th><th class="sag">${cevir("Bardak koli")}</th><th class="sag">${cevir("Limonata")}</th><th class="sag">${cevir("Hesaplanan")}</th><th class="sag">${cevir("Fatura")}</th><th class="sag">${cevir("Fark")}</th><th>${cevir("Durum")}</th><th class="sag">${cevir("Litre")}</th><th class="sag">${cevir("Yıl içi toplam")}</th></tr></thead><tbody>
-          ${satirlar.map((x) => html`<tr class="tik" onClick=${() => faturaAc(x.ay)}><td><b>${S.ayAdi(x.ay)}</b></td>
-            <td class="sag sayi">${x.adet.damacana ? html`${x.adet.damacana} <span class="soluk kucuk">· ${tl(x.tutar.damacana)}</span>` : html`<span class="soluk">—</span>`}</td>
-            <td class="sag sayi">${x.adet.bardak ? html`${x.adet.bardak} <span class="soluk kucuk">· ${tl(x.tutar.bardak)}</span>` : html`<span class="soluk">—</span>`}</td>
-            <td class="sag sayi">${x.adet.limonata ? html`${x.adet.limonata} <span class="soluk kucuk">· ${tl(x.tutar.limonata)}</span>` : html`<span class="soluk">—</span>`}</td>
-            <td class="sag sayi"><b>${x.toplam ? tl(x.toplam) : '—'}</b></td><td class="sag sayi">${x.faturaVar ? tl(sayi(x.fatura.tutar)) : html`<span class="soluk">—</span>`}</td>
-            <td class="sag sayi" style=${x.kontrol === 'fark' ? 'color:var(--yok);font-weight:700' : ''}>${x.faturaVar ? (Math.abs(x.fark) < 0.01 ? '0' : isaretli(x.fark)) : html`<span class="soluk">—</span>`}</td>
-            <td><${KontrolRozeti} x=${x} buAy=${bgAy} /></td><td class="sag sayi">${x.litre ? lt(x.litre) : html`<span class="soluk">—</span>`}</td><td class="sag sayi soluk">${x.litre ? lt(x.kumulatif) : ''}</td></tr>`)}
-          <tr><td><b>${cevir("Toplam")}</b></td><td class="sag sayi">${top((x) => x.adet.damacana)}</td><td class="sag sayi">${top((x) => x.adet.bardak)}</td><td class="sag sayi">${top((x) => x.adet.limonata)}</td><td class="sag sayi"><b>${tl(top((x) => x.toplam))}</b></td>
-            <td class="sag sayi">${tl(faturali.reduce((t, x) => t + sayi(x.fatura.tutar), 0))}</td><td></td><td></td><td class="sag sayi"><b>${lt(top((x) => x.litre))}</b></td><td></td></tr>
-        </tbody></table></div>` : html`<${BosDurum} ikon="fatura" baslik=${NT.dil.m("{0} yılında kayıt yok", yil)} />`}
+      <${K.Kart} baslik=${NT.dil.m('{0} fatura takvimi', yil)}>
+        <div class="su-yil-seridi">${Array.from({ length: 12 }, (_, i) => {
+          const ay = `${yil}-${String(i + 1).padStart(2, '0')}`;
+          const x = satirlar.find((y) => y.ay === ay);
+          const durum = faturaDurumu(x, bgAy);
+          const [renk, ad] = FATURA_DURUM[durum] || FATURA_DURUM.yok;
+          return html`<button type="button" key=${ay} class=${'su-yil-ay su-yil-' + renk + (ay === bgAy ? ' bu-ay' : '')} disabled=${!x}
+            title=${S.ayAdi(ay) + (ad ? ' · ' + cevir(ad) : '')} aria-label=${S.ayAdi(ay) + (ad ? ' · ' + cevir(ad) : '')} onClick=${() => x && faturaAc(ay)}>
+            <span>${AYLAR[i]}</span><i />${x && x.toplam > 0 ? html`<small>${tl(x.toplam)}</small>` : html`<small>${' '}</small>`}</button>`;
+        })}</div>
+        <div class="su-yil-lejant">${['iyi', 'yok', 'kritik', 'bilgi'].map((r) => html`<span key=${r}><i class=${'su-yil-' + r} />${cevir({ iyi: 'Eşleşiyor', yok: 'Fark var', kritik: 'Fatura veya tutar bekleniyor', bilgi: 'Ay sürüyor' }[r])}</span>`)}</div>
+      <//>
+      ${isler.length ? html`<${K.Kart} baslik=${cevir('Bekleyen fatura işleri')} sag=${html`<span class="rozet kritik">${isler.length}</span>`}>
+          <ul class="su-isler">${isler.map((x) => html`<li key=${x.ay} class=${'su-is su-is-' + x.kontrol}>
+            <${Ikon} ad=${x.kontrol === 'fark' ? 'uyari' : x.kontrol === 'dogrula' ? 'belge' : 'fatura'} />
+            <span><b>${S.ayAdi(x.ay)}</b><small>${isMetni(x)}</small></span>
+            <button type="button" class=${'d kucuk-d' + (x.kontrol === 'fark' ? '' : ' ana-d')} onClick=${() => faturaAc(x.ay)}>${isDugmesi(x)}</button></li>`)}</ul>
+        <//>`
+        : satirlar.some((x) => x.toplam > 0) && html`<div class="uyari-kutu iyi su-isler-tamam"><${Ikon} ad="tik" /><span>${NT.dil.m('{0} için bekleyen fatura işi yok.', yil)}</span></div>`}
+      <${K.Kart} baslik=${cevir('Aylar')} sag=${hareketli.length < satirlar.length && html`<small class="soluk">${cevir('Teslimatı ve faturası olmayan aylar takvimde')}</small>`}>
+        ${gosterilen.length ? html`<div class="su-ay-listesi">${gosterilen.map((x) => html`
+          <button type="button" class=${'su-ay-karti su-ay-durum-' + x.kontrol} key=${x.ay} onClick=${() => faturaAc(x.ay)}>
+            <span class="su-ay-bas"><strong>${S.ayAdi(x.ay)}</strong>
+              <small>${x.teslimler.length} ${cevir('teslimat')}${x.litre ? ' · ' + lt(x.litre) : ''}</small>
+              ${x.litre > 0 && html`<span class="su-ay-urunler">${S.URUNLER.filter((u) => x.adet[u.id] > 0).map((u) => html`
+                <span key=${u.id} title=${tl(x.tutar[u.id])}>${cevir(u.ad)} · ${x.adet[u.id]}</span>`)}</span>`}</span>
+            <${Kiyas} x=${x} />
+            <span class="su-ay-sonuc"><${KontrolRozeti} x=${x} buAy=${bgAy} />
+              ${x.faturaVar && Math.abs(x.fark) >= 0.01 && html`<span class="su-ay-sapma"><small>${cevir('Fark')}</small><b>${isaretli(x.fark)}</b></span>`}
+              <span class="su-ay-ikonlar">${S.faturaPdf(x.fatura) && html`<span class="su-pdf" aria-label="PDF"><${Ikon} ad="belge" boyut=${15} />PDF</span>`}<${Ikon} ad="ok" boyut=${17} /></span></span>
+          </button>`)}</div>`
+          : html`<${BosDurum} ikon="fatura" baslik=${NT.dil.m("{0} yılında kayıt yok", yil)} />`}
       <//>`;
   }
 
@@ -535,7 +644,7 @@
           const haric = n * birim;
           return { cizili: !!s.iptal, hucreler: [tarihH(s.tarih), metin(s.no), metin(u.excel), ilk ? sayiH(sayi(s[u.id])) : metin(''), tarihH(t && t.tarih), t ? sayiH(n) : metin(''), sayiH(birim),
             t ? sayiH(haric) : metin(''), t ? sayiH(haric * kdvO) : metin(''), t ? sayiH(haric * (1 + kdvO)) : metin(''), metin(t ? S.ayAdi(t.tarih.slice(0, 7)) : ''),
-            t ? sayiH(S.litre(d, { [u.id]: n }, a)) : metin(''), metin(x.ad), metin([ilk ? s.notlar : '', t && t.notlar].filter(Boolean).join(' · '), 'sol'), metin(s.kisi || ''), metin(t ? t.kisi || '' : ''), metin(t ? ((t.fisBelge || []).length ? 'Var' : 'Yok') : '')] };
+            t ? sayiH(S.litre(d, { [u.id]: n }, a)) : metin(''), metin(x.ad), metin([ilk ? s.notlar : '', t && t.notlar].filter(Boolean).join(' · '), 'sol'), metin(s.kisi || ''), metin(t ? t.kisi || '' : ''), metin(s.fisBelge?.length || t?.fisBelge?.length ? 'Var' : t ? 'Yok' : '')] };
         };
         if (!tl2.length) satirlar.push(satir(null, true));
         tl2.forEach((t, i) => satirlar.push(satir(t, i === 0)));

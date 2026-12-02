@@ -16,6 +16,7 @@
   NT.klipsUI.satisIcinKur();
   const { KlipsDugmesi, SevkKlipsListesi, klipsAra } = NT.klipsUI;
   const kg = (n) => `${K.sayiYaz(n)} kg`;
+  const stokKg = (gram) => (gram / 1000).toLocaleString(NT.dil.yerel(), { maximumFractionDigits: 3 }) + ' kg';
   const ton = (n) => (n / 1000).toLocaleString(NT.dil?.yerel() ?? 'tr-TR', { maximumFractionDigits: 1 });
   const paraYaz = (n, p) => `${K.sayiYaz(n, 2)} ${p || '₺'}`;
 
@@ -201,6 +202,9 @@
           <${AmbalajDetaySirasi} tur=${k.ambalaj} ambalajlar=${siralar[i]} adet=${sayi(k.adet)} />
         </div>`)}
       <//>`}
+      ${s.sevkAmbalajlari?.length > 0 && html`<${DetayBolumu} baslik=${cevir('Sevk edilen ambalajlar')} ikon="kutu">
+        <ul>${s.sevkAmbalajlari.map((i) => html`<li key=${i.no}>${i.no} · ${stokKg(i.gram)}${i.partiler?.length ? ' · ' + i.partiler.map(NT.uretimStoku.batchGoster).join(' + ') : ''}</li>`)}</ul>
+      <//>`}
       ${bag.durum !== 'hazir' && html`<p class="soluk st-ambalaj-baglanti">${bag.durum === 'hata'
         ? cevir('Klips kayıtları açılamadı.', 'Seal records could not be loaded.')
         : cevir('Klips kayıtları yükleniyor…')}</p>`}
@@ -231,22 +235,32 @@
       return () => { acik=false; };
     }, []);
     const hazirlar = stok ? [...stok.ibcler.values()].filter((i) => i.durum==='serbest' && i.ambalaj===k.ambalaj && A.eslesir(k,i.urun,i.partiler)) : [];
+    const acikIbc = NT.uretimStoku.acikIbc;
+    const aciklar = hazirlar.filter(acikIbc);
+    const secilenAciklar = aciklar.filter((i) => hazir.includes(i.no));
     const tanklar = stok ? [...stok.kaynaklar.values()].filter((x) => x.tur==='isotank' && x.cins==='urun' && x.gram>0 && A.eslesir(k,x.urun,x.partiler.keys())) : [];
     const eksik = k.adet-hazir.length;
     const farkli = stok && !hazirlar.length && !tanklar.length ? A.farkliBatchler(stok,k) : [];
     async function kaydet() {
       setBekle(true);
       try {
+        if (secilenAciklar.length && !await onayla(cevir('Seçilen açık IBC’ler mevcut net kilolarıyla bu siparişe ayrılacak.'), {
+          baslik: cevir('Açık IBC’leri siparişe ayır'), evet: cevir('Siparişe ayır'),
+          detay: html`<ul>${secilenAciklar.map((i) => html`<li>${i.no} · ${stokKg(i.gram)}</li>`)}</ul>`,
+        })) return;
         await A.satisYaz(depo(),[{c:'sevk',k:s.id,v:{stokPlan:{hazir,kaynak:eksik?kaynak:''},durum:'Hazırlanıyor'}}]);
         kapat(); bildir(cevir('Hazırlama planı kaydedildi.'));
       } catch(e) { setHata(stokHatasi(e)); } finally { setBekle(false); }
     }
+    const secenek = (i) => html`<label key=${i.no} style="display:block"><input type="checkbox" checked=${hazir.includes(i.no)} disabled=${bekle || (!eksik && !hazir.includes(i.no))}
+      onChange=${(ev) => setHazir(ev.currentTarget.checked ? [...hazir,i.no] : hazir.filter((n) => n!==i.no))} />
+      ${acikIbc(i) && html`<strong class="rozet kritik">${cevir('AÇIK IBC')}</strong>`} ${i.no} · ${stokKg(i.gram)} · ${cevir(i.konum || 'Konum belirtilmedi')}${i.partiler?.length ? ' · ' + i.partiler.map(NT.uretimStoku.batchGoster).join(' + ') : ''}</label>`;
     return html`<${Modal} baslik=${cevir('Stoktan hazırla')} kapat=${kapat} alt=${html`<button class="d ana-d" disabled=${!stok || bekle || (eksik>0 && !kaynak)} onClick=${kaydet}>${cevir('Kaydet')}</button>`}>
       <div class="modal-ic"><b>${s.no} · ${s.firma} · ${k.adet} × ${cevir(k.ambalaj)} · ${k.urun}</b>
       <p>${cevir('Hazır stoktan ayır')} · ${hazir.length} / ${k.adet}</p>
       ${farkli.length > 0 && html`<div class="uyari-kutu yok" role="alert"><${Ikon} ad="uyari" /><span>${NT.dil.m('Stokta bu ürün var ama batch farklı: {0}. Siparişteki Parti’yi stoktaki batch ile aynı yazın.', farkli.join(' · '))}</span></div>`}
-      ${hazirlar.map((i) => html`<label style="display:block"><input type="checkbox" checked=${hazir.includes(i.no)} disabled=${!eksik && !hazir.includes(i.no)}
-        onChange=${(ev) => setHazir(ev.currentTarget.checked?[...hazir,i.no]:hazir.filter((n)=>n!==i.no))} /> ${i.no} · ${kg(i.gram/1000)} · ${cevir(i.konum || 'Konum belirtilmedi')}</label>`)}
+      ${aciklar.length > 0 && html`<fieldset class="uyari-kutu kritik" style="display:block"><legend><strong>${cevir('Açık IBC’ler')}</strong></legend>${aciklar.map(secenek)}</fieldset>`}
+      ${hazirlar.filter((i) => !acikIbc(i)).map(secenek)}
       <p>${cevir('Doldurulacak ambalaj')} · ${eksik}</p>${eksik>0 && html`<label>${cevir('Dolum kaynağı')}<select class="girdi" value=${kaynak} onChange=${(ev)=>setKaynak(ev.currentTarget.value)}>
         <option value="">${cevir('Seçin')}</option>${tanklar.map((x)=>html`<option value=${x.id}>${x.yer} · ${kg(x.gram/1000)}</option>`)}</select></label>`}
       ${hata && html`<p role="alert" class="hata-yazi">${cevir(hata)}</p>`}</div><//>`;
@@ -257,6 +271,12 @@
   async function sevkDegistir(s,v) {
     try { await NT.stokAkisi.satisYaz(depo(),[{c:'sevk',k:s.id,v}]); return true; }
     catch(e) { bildir(cevir(stokHatasi(e)),{tur:'hata'}); return false; }
+  }
+  async function stokAyirmasiniKaldir(s) {
+    if (!await onayla(cevir('Ayrılan ambalajlar tekrar üretim stokunda kullanılabilir olacak. Sipariş yeniden stoktan hazırlanabilecek.'), {
+      baslik: cevir('Stok ayırması kaldırılsın mı?'), evet: cevir('Ayırmayı kaldır'),
+    })) return;
+    if (await sevkDegistir(s, { stokPlanKaldir: true })) bildir(cevir('Stok ayırması kaldırıldı.'));
   }
   function SevkKarti({ s, hazir }) {
     const yer = S.DURUMLAR.indexOf(s.durum);
@@ -282,6 +302,7 @@
         ${eksik.length > 0 && html`<button class="tz-alarm" style="border:0;cursor:pointer" title=${cevir('Eksik', 'Missing') + ': ' + eksik.map((x) => cevir(x)).join(', ')} onClick=${() => sevkAc(s)}><${Ikon} ad="uyari" />${eksik.length} ${cevir("eksik belge")}</button>`}
         <span class="bosluk" />
         ${!s.iptal && yer<2 && yaz() && !s.stokPlan && NT.stokAkisi.destekler(s) && html`<button class="d kucuk-d" onClick=${()=>K.ac(HazirlamaPlani,{s})}>${cevir('Stoktan hazırla')}</button>`}
+        ${!s.iptal && yer<2 && yaz() && s.stokPlan && html`<button class="d kucuk-d" onClick=${() => stokAyirmasiniKaldir(s)}>${cevir('Stok ayırmasını kaldır')}</button>`}
         ${s.stokPlan && html`<span class="rozet bilgi">${cevir('Üretim Stoku')}${hazir && !s.iptal && yer<2 && ' · ' + cevir('Hazır') + ' ' + (hazir.get(NT.stokAkisi.bag(s.id)) || 0) + ' / ' + s.kalemler[0].adet + ' ' + cevir(s.kalemler[0].ambalaj)}</span>`}
         ${!s.iptal && html`<${KlipsDugmesi} s=${s} />`}
         ${!yaz() ? '' : s.iptal ? !s.stokPlan && html`<button class="d hayalet kucuk-d" onClick=${() => depo().kaydet([{ c: 'sevk', k: s.id, v: { iptal: false } }])}><${Ikon} ad="geri" boyut=${15} />${cevir("İptali geri al")}</button>`

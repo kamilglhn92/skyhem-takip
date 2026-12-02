@@ -341,3 +341,41 @@ td.disari .ur-girdi, td.gecersiz .ur-girdi { border-color: var(--yok); backgroun
 .us-akis li:last-child { border:0; }
 @media(max-width:900px){.us-raf-izgara {grid-template-columns:1fr;}.us-raf .us-yuva {min-height:112px;} }
 @media(max-width:560px){.us-akis li {grid-template-columns:1fr auto;}.us-akis li>.us-akis-detay {grid-row:2;grid-column:1/-1;}.us-raf {gap:5px;}.us-raf .us-yuva .nt-amb-resim {max-width:100%;}.us-malzemeler {gap:4px;}.us-malzemeler >div {padding-inline-start:6px;}.us-malzemeler b {font-size:14px;} }
+.ur-bos-formlar { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 12px; }
+.ur-bos-form { display: flex; flex-direction: column; gap: 12px; }
+.ur-bos-form .dugmeler { flex-wrap: wrap; }
+.us-acik-ibc { border-color: var(--kritik); }
+.us-ibc-kaynaklar { display: grid; gap: 5px; font-size: .88rem; }
+.ur-form-onizleme { display: block; width: 100%; padding: 10px; border: 1px solid var(--cizgi); border-radius: 8px; background: var(--zemin); cursor: zoom-in; }
+.ur-form-onizleme:disabled { cursor: wait; }
+.ur-form-onizleme img { display: block; width: 100%; height: 184px; object-fit: contain; }
+/* İş 076: dolum iş emri türleri, açık IBC tamamlama emri ve hatırlatmalar. */
+.us-turler { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.us-tur { display:grid; gap:2px; text-align:left; padding:11px 13px; border:1.5px solid var(--cizgi2); border-radius:10px; background:var(--yuzey); color:var(--murekkep); cursor:pointer; font:inherit; }
+.us-tur small { color:var(--ikincil); font-size:12px; }
+.us-tur.secili { border-color:var(--ana); background:var(--ana-acik); box-shadow:inset 0 0 0 1px var(--ana); }
+.us-tur:disabled { opacity:.55; cursor:not-allowed; }
+.us-acik-hatirlatma { background:var(--kritik-z); color:var(--murekkep); border-left:3px solid var(--kritik); }
+.us-acik-hatirlatma > svg { color:var(--kritik); }
+.us-acik-hatirlatma > div { display:grid; gap:6px; min-width:0; }
+.us-acik-liste { display:grid; gap:4px; }
+.us-acik-satir { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.us-acik-satir .d { margin-left:auto; }
+.us-emir { gap:10px; }
+.us-emir-bas { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.us-emir-bas small { margin-left:auto; }
+.us-emir-tamamla { border-left:4px solid var(--kritik); }
+.us-emir-akis, .us-tamamla-ozet { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); align-items:center; gap:10px; padding:10px 12px; border-radius:10px; background:var(--yuzey2); border:1px solid var(--cizgi); }
+.us-emir-akis > div, .us-tamamla-ozet > div { display:grid; gap:1px; min-width:0; }
+.us-emir-akis b, .us-tamamla-ozet b { font-size:15px; overflow-wrap:anywhere; }
+.us-emir-akis span, .us-tamamla-ozet span { color:var(--ikincil); font-size:12.5px; }
+.us-emir-akis > div:last-child, .us-tamamla-ozet > div:last-child { text-align:right; }
+.us-emir-ok { justify-items:center; color:var(--ana); text-align:center; }
+.us-emir-ok b { font-size:12.5px; color:var(--murekkep); }
+.us-tamamla-ozet > svg { color:var(--ana); }
+.us-emir-bilgi { display:flex; gap:8px; align-items:flex-start; }
+.us-emir-izi { display:flex !important; align-items:center; gap:5px; color:var(--kritik) !important; font-weight:600; }
+.us-kart-not { margin:0 0 10px; font-size:13px; }
+@media (max-width:520px) {
+  .us-turler { grid-template-columns:1fr; }
+}

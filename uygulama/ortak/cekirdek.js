@@ -162,6 +162,15 @@
   const sunucudaPersonel = () => salPersonel(gercekHesap());
   /* Modül personel düzeyinde mi: personel rolü ya da modülü kişiye özel olarak "personel" / "yok" olan hesap. */
   const personelDuzeyi = (modul) => personelRolu() || ['personel', 'yok'].includes(modulYetki(modul));
+  const tedarikYetkili = () => {
+    const h = hesap();
+    return h?.kullanici === 'farukcan.bicer' && h.rol === 'yonetici';
+  };
+  function tedarikSunumuAcik(q) {
+    const ad = kucuk(q.get('kullanici')).trim().replace(/\s+/g, ' ');
+    return q.has('demo') && q.get('gorunum') !== 'personel' &&
+      ['farukcan', 'farukcan bey', 'farukcan biçer', 'farukcan.bicer'].includes(ad);
+  }
   function personelGorunumu() {
     const q = new URLSearchParams(location.search);
     if (q.has('demo')) return q.get('gorunum') === 'personel' || /^(ahmet|ali|hasan|mehmet)(\s|$)/i.test((q.get('kullanici') || '').trim());
@@ -169,6 +178,6 @@
     return q.get('gorunum') === 'personel' || personelRolu() || (!!modul && modulYetki(modul) === 'personel');
   }
 
-  NT.c = { hesap, gercekHesap, etkinHesap, hesapYap, modulYetki, personelAraciAcik, personelRolu, sunucudaPersonel, personelDuzeyi, personelGorunumu, cihazPersonel, cihazGorunumuAyarla, gorunumSecilebilir,
+  NT.c = { hesap, gercekHesap, etkinHesap, hesapYap, modulYetki, personelAraciAcik, personelRolu, sunucudaPersonel, personelDuzeyi, personelGorunumu, tedarikYetkili, tedarikSunumuAcik, cihazPersonel, cihazGorunumuAyarla, gorunumSecilebilir,
     sunumKapali, surumYaz, adres, uid, bugun, gunEkle, gunFarki, tarihYaz, zamanYaz, onceYaz, kucuk, trSirala, ara, sayi, adetYaz, basHarfler, csv, indir, AYLAR };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -117,10 +117,11 @@
   }
 
   /* ---------------- Dolum sihirbazı ---------------- */
-  const KAYNAK_IKON = { IBC: 'kutu', Varil: 'stok', İsotank: 'sevk', Numune: 'dolum', Diğer: 'bilgi' };
-  const KAYNAK_ALT = { IBC: 'IBC tankından', Varil: 'Varilden', İsotank: 'İsotanktan', Numune: 'Büyük şişeyi küçüklere böldük', Diğer: 'Reaktör, tank…' };
+  const KAYNAK_IKON = { IBC: 'kutu', AcikIBC: 'kutu', Varil: 'stok', İsotank: 'sevk', Numune: 'dolum', Diğer: 'bilgi' };
+  const KAYNAK_ALT = { IBC: 'IBC tankından', AcikIBC: 'Net kg üretim stokundan düşer', Varil: 'Varilden', İsotank: 'İsotanktan', Numune: 'Büyük şişeyi küçüklere böldük', Diğer: 'Reaktör, tank…' };
   function DolumSihirbazi({ kapat, emir }) {
     const d = depo();
+    const U = NT.uretimStoku;
     const [f, setF] = useState({ ...emir, tarih: bugun(), hazirlayan: b.kullanici, dolduranlar: [],
       kaynakTur: '', kaynakNo: '', notlar: '', kaynakKap: null, kaynakElle: false, acikAciklama: '', gorseller: [], adetAciklama: '' });
     const adetFarkli = sayi(f.adet) !== emir.adet;
@@ -129,6 +130,30 @@
     const u = H.urunBul(d, f.urun);
     const partili = !!u?.partili;
     const bos = H.bosMevcut(d, f.ambalaj);
+    const acikIbc = f.kaynakTur === 'AcikIBC';
+    const [ibcler, setIbcler] = useState(null);
+    const [stokHata, setStokHata] = useState('');
+    const [ibcKg, setIbcKg] = useState('');
+    const [ibcKonum, setIbcKonum] = useState('');
+    useEffect(() => {
+      if (!acikIbc) return;
+      let etkin = true;
+      setIbcler(null);
+      setStokHata('');
+      const partiler = emir.parti ? emir.parti.split('+').map(U.kod).filter(Boolean) : [];
+      NT.stokAkisi.depoAc().then((stok) => {
+        try {
+          if (etkin) setIbcler([...U.hesapla(stok).ibcler.values()].filter((i) => U.acikIbc(i)
+            && U.kod(i.urun) === U.kod(emir.urun) && (!partiler.length || U.ayniListe(i.partiler, partiler))));
+        } finally { stok.kapat(); }
+      }).catch((e) => { if (etkin) setStokHata(e.message); });
+      return () => { etkin = false; };
+    }, [acikIbc]);
+    const ibc = ibcler?.find((i) => i.no === f.kaynakNo);
+    const ibcGram = U.gram(ibcKg);
+    const ibcKgYaz = (gram) => (gram / 1000).toLocaleString(NT.dil.yerel(), { maximumFractionDigits: 3 });
+    const bosalacak = !!ibc && ibcGram === ibc.gram;
+    const ibcGecerli = !!ibc && ibcGram > 0 && ibcGram <= ibc.gram && (!bosalacak || ibcKonum);
     // Büyük numuneden dolum: kaynak kap listeden seçilir; kalan litre "açık kap" olarak izlenir.
     const hedefLitre = sayi(H.ambalajlar(d, { hepsi: true }).find((a) => a.id === f.ambalaj)?.litre);
     const kaynaklar = f.kaynakTur === 'Numune' && f.ambalaj ? H.kaynakKaplar(d, { urun: f.urun, parti: partili ? f.parti.trim() : '', ambalaj: f.ambalaj }) : [];
@@ -142,7 +167,7 @@
       ${kaynakYetersiz ? cevir(' Kaynakta kullanılabilir kap yetersiz. Ayrılmış kaplar kullanılamaz.', ' There are not enough available source containers. Reserved bottles cannot be used.') : ''}</span></div>`;
     const adimlar = [
       {
-        soru: 'Nereden doldurdunuz?', ipucu: 'İsotanktan dolduysa isotank numarasını yazın. Büyük numuneden dolduysa kaynak kabı seçin; kalan miktar açık kap olarak izlenir.', gecerli: () => !!f.kaynakTur && kaynakGecerli,
+        soru: 'Nereden doldurdunuz?', ipucu: 'İsotanktan dolduysa isotank numarasını yazın. Büyük numuneden dolduysa kaynak kabı seçin; kalan miktar açık kap olarak izlenir.', gecerli: () => !!f.kaynakTur && kaynakGecerli && (!acikIbc || ibcGecerli),
         icerik: () => {
           const k = H.DOLUM_KAYNAKLARI.find((x) => x.id === f.kaynakTur);
           const onceki = [...new Set(d.kayitlar('dolum').filter((r) => r.kaynakTur === f.kaynakTur).map((r) => String(r.kaynakNo || '').trim()).filter(Boolean))];
@@ -160,7 +185,20 @@
           return html`<div class="tz-secimler">${H.DOLUM_KAYNAKLARI.map((x) => html`<${Secim} ikon=${KAYNAK_IKON[x.id]} secili=${f.kaynakTur === x.id} baslik=${cevir(x.ad)} alt=${cevir(KAYNAK_ALT[x.id])}
               onClick=${() => setF((p) => ({ ...p, kaynakTur: x.id, kaynakNo: p.kaynakTur === x.id ? p.kaynakNo : '', kaynakKap: p.kaynakTur === x.id ? p.kaynakKap : null, kaynakElle: p.kaynakTur === x.id ? p.kaynakElle : false }))} />`)}</div>
             ${kapSecimi}<${OnizYazi} />
-            ${k && (f.kaynakTur !== 'Numune' || f.kaynakElle || !kaynaklar.length) && html`<div class="alan" style="margin-top:20px;max-width:440px"><label>${k.no}${f.kaynakTur === 'İsotank' ? '' : cevir(" (isteğe bağlı)")}</label>
+            ${acikIbc && html`<div class="form-izgara" style="margin-top:16px">
+              <div class="alan s6"><label for="tz-acik-ibc">${cevir('Kaynak IBC')}</label>
+                <select class="girdi" id="tz-acik-ibc" value=${f.kaynakNo} onChange=${(e) => s('kaynakNo', e.currentTarget.value)}>
+                  <option value="">${cevir('Seçin')}</option>
+                  ${(ibcler || []).map((i) => html`<option value=${i.no}>${i.no} · ${ibcKgYaz(i.gram)} kg · ${i.partiler.map(U.batchGoster).join(' + ')}</option>`)}
+                </select><small role="status">${stokHata ? cevir(stokHata) : ibcler === null ? cevir('Yükleniyor…') : ibcler.length ? '' : cevir('Bu iş emrine uygun açık IBC yok.')}</small></div>
+              <div class="alan s6"><label for="tz-acik-ibc-kg">${cevir('IBC’den alınan net kg')}</label>
+                <input class="girdi" id="tz-acik-ibc-kg" inputmode="decimal" value=${ibcKg} onInput=${(e) => setIbcKg(e.currentTarget.value)} />
+                ${ibc && ibcGram > 0 && html`<small>${ibcGram > ibc.gram ? cevir('Kaynakta yeterli ürün yok.') : NT.dil.m('Kalan: {0} kg', ibcKgYaz(ibc.gram-ibcGram))}</small>`}</div>
+              ${bosalacak && html`<div class="alan s6"><label for="tz-acik-ibc-konum">${cevir('Boşalan IBC’nin konumu')}</label>
+                <select class="girdi" id="tz-acik-ibc-konum" value=${ibcKonum} onChange=${(e) => setIbcKonum(e.currentTarget.value)}>
+                  <option value="">${cevir('Seçin')}</option>${U.konumlar.map((x) => html`<option value=${x}>${cevir(x)}</option>`)}</select></div>`}
+            </div>`}
+            ${k && !acikIbc && (f.kaynakTur !== 'Numune' || f.kaynakElle || !kaynaklar.length) && html`<div class="alan" style="margin-top:20px;max-width:440px"><label>${k.no}${f.kaynakTur === 'İsotank' ? '' : cevir(" (isteğe bağlı)")}</label>
               <input class="girdi mono" style="font-size:18px;padding:12px 14px" key=${f.kaynakTur} ref=${(el) => { if (el && !el.dataset.odak) { el.dataset.odak = '1'; setTimeout(() => el.focus(), 0); } }} list="tz-kaynakno" value=${f.kaynakNo} onInput=${(e) => s('kaynakNo', e.target.value)} />
               <datalist id="tz-kaynakno">${onceki.map((x) => html`<option value=${x} />`)}</datalist></div>`}`;
         },
@@ -170,7 +208,7 @@
         icerik: () => html`<${NT.ui.DolduranSecimi} secili=${f.dolduranlar} degis=${(v) => s('dolduranlar', v)} />`,
       },
       {
-        soru: 'Kontrol edip kaydedin', gecerli: () => !!f.tarih && (!fotoZorunlu || f.gorseller.length > 0) && Number.isSafeInteger(f.adet) && f.adet > 0 && (!adetFarkli || !!f.adetAciklama.trim()),
+        soru: 'Kontrol edip kaydedin', gecerli: () => !!f.tarih && (!fotoZorunlu || f.gorseller.length > 0) && Number.isSafeInteger(f.adet) && f.adet > 0 && (!adetFarkli || !!f.adetAciklama.trim()) && (!acikIbc || ibcGecerli),
         icerik: () => html`<p class="tz-ozet"><em>${f.adet} ${cevir("şişe")}</em> ${f.urun}${f.parti ? html` · <em>${f.parti}</em>` : ''}, <em>${amb(f.ambalaj)}</em> ${cevir('ambalaja dolduruldu', 'containers filled')}${f.kaynakTur ? html` ${cevir("(kaynak:")} <em>${H.dolumKaynagi(f)}</em>)` : ''}${cevir(".\r\n            Dolduran:")} <em>${H.dolduranYaz(f)}</em>.<br />
             <span class="soluk" style="font-size:16px">${cevir("Boş")} ${amb(f.ambalaj)} ${cevir("şişe:")} ${bos} → ${bos - sayi(f.adet)}</span></p>
           <${OnizYazi} />
@@ -191,6 +229,7 @@
       const karisim = f.parti.split('+').map((p) => p.trim()).filter(Boolean);
       const v = { tarih: f.tarih, adet: sayi(f.adet), ...(adetFarkli ? { adetAciklama: f.adetAciklama.trim() } : {}), ...(partili && karisim.length > 1 ? { karisim } : {}), hazirlayan: f.hazirlayan.trim(),
         kaynakTur: f.kaynakTur, kaynakNo: f.kaynakNo.trim(), notlar: f.notlar.trim(), ekler: [],
+        ...(acikIbc ? { stokIbc: { no: ibc.no, gram: ibcGram, partiler: ibc.partiler, bosKonum: ibcKonum } } : {}),
         ...(kaynakKap ? { kaynakKap: { urun: kaynakKap.urun, parti: kaynakKap.parti || '', ambalaj: kaynakKap.ambalaj }, alinanLitre, acikAciklama: f.acikAciklama.trim() } : {}) };
       await H.emirYaz(d, emir.id, 'tamamla', { dolum: v, yapanlar: f.dolduranlar, bosStokOnayi: f.adet > bos, gorseller: f.gorseller });
       bildir(NT.dil.m('{0} rafa eklendi.', `${f.adet} × ${kalemYazi(f)}`));
@@ -546,6 +585,18 @@
   }
 
   const isEmirlerineGit = () => { location.hash = '#/isemirleri'; };
+  /* İş emirleri merkezinden (Personel › Yönetim, İş 076) gelinirse form adresle açılır; adres temizlenir ki yenileyince tekrar açılmasın. */
+  function emirIstegi(izinli) {
+    const q = new URLSearchParams(location.search);
+    const tur = q.get('emirVer');
+    if (!tur) return null;
+    const donus = q.get('donus') === 'personel';
+    q.delete('emirVer'); q.delete('donus');
+    history.replaceState(null, '', location.pathname + '?' + q.toString().replace(/=(?=&|$)/g, '') + location.hash);
+    return izinli.includes(tur) ? { tur, donus } : null;
+  }
+  const panelaDon = () => { location.href = NT.c.adres('personel', { kullanici: b.kullanici }) + '&gorunum=yonetim#/emirler'; };
+
   const emirTuru = (tur) => tur === 'dolum' ? cevir('Dolum', 'Filling') : cevir('Stoktan hazırlama', 'Prepare from stock');
   async function emirIsle(id, islem, veri) {
     try { await H.emirYaz(depo(), id, islem, veri); return true; }
@@ -554,7 +605,7 @@
 
   /* Yeni iş emri (2026-11-16): birden çok satır; her satır dolum ya da stoktan hazırlama olabilir. */
   const bosSatir = (on = {}) => ({ anahtar: uid(6), tur: on.tur || 'dolum', urun: on.urun || '', parti: on.parti || '', ambalaj: on.ambalaj || '', adet: on.adet || 1 });
-  function IsEmriFormu({ kapat, on = {} }) {
+  function IsEmriFormu({ kapat, on = {}, donus = false }) {
     const d = depo();
     const id = useRef(uid()).current;
     const mesgul = useRef(false);
@@ -578,7 +629,7 @@
         const kalemler = f.satirlar.map((x) => ({ tur: x.tur, urun: x.urun, parti: x.parti.trim(), ambalaj: x.ambalaj, adet: Number(x.adet) }));
         if (await emirIsle(id, 'ac', { kalemler, sevkId: f.sevkId, firma: f.firma.trim(), notlar: f.notlar.trim() })) {
           kapat();
-          isEmirlerineGit();
+          if (donus) panelaDon(); else isEmirlerineGit();
         }
       } finally { mesgul.current = false; setBekliyor(false); }
     };
@@ -743,6 +794,10 @@
   function IsEmirleri() {
     const d = depo();
     const [filtre, setFiltre] = useState('hepsi');
+    useEffect(() => {
+      const istek = emirIstegi(!personelSunumu && H.emirAcabilir(b.kullanici) ? ['dolum', 'hazirla'] : []);
+      if (istek) F.ac(IsEmriFormu, { on: { tur: istek.tur }, donus: istek.donus });
+    }, []);
     const tum = emirGruplari(d).sort((a, x) => Number(grupAcik(x)) - Number(grupAcik(a)) || sonOlusturma(x) - sonOlusturma(a));
     const gruplar = {
       acik: tum.filter(grupAcik), hazir: tum.filter(grupHazir), hepsi: tum,

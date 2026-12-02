@@ -346,7 +346,7 @@
           const girildi = String(f[o.id]).trim() !== '';
           const fark = girildi ? sayi(f[o.id]) - x.adet[o.id] : 0;
           return html`<${Alan} etiket=${NT.dil.m("{0} (bizde {1})", cevir(o.ad), x.adet[o.id])} sinif="s4" hata=${girildi && fark !== 0 ? `${cevir('Fatura', 'Invoice')} ${Math.abs(fark)} ${fark > 0 ? cevir('fazla', 'higher') : cevir('eksik', 'lower')}` : ''} ipucu=${girildi && fark === 0 ? cevir("Tutuyor ✓") : ''}>
-            <input class="girdi sayi" inputmode="numeric" value=${f[o.id]} onInput=${(e) => s(o.id)(e.target.value)} placeholder=${String(x.adet[o.id])} autofocus=${i === 0} /><//>`;
+            <input class="girdi sayi" inputmode="numeric" value=${f[o.id]} onInput=${(e) => s(o.id)(e.target.value)} autofocus=${i === 0} /><//>`;
         })}
         ${eksik.length > 0 && html`<div class="s12 uyari-kutu kritik"><${Ikon} ad="uyari" /><span>${cevir("Bu ayda")} ${eksik.length} ${cevir("iş günü girilmemiş (")}${eksik.slice(0, 6).map(kisaTarih).join(', ')}${eksik.length > 6 ? '…' : ''}${cevir("); karşılaştırma eksik olabilir.")}</span></div>`}
         <${Alan} etiket=${cevir("Fatura no")} sinif="s6"><input class="girdi mono" value=${f.faturaNo} onInput=${(e) => s('faturaNo')(e.target.value)} /><//>
@@ -363,6 +363,7 @@
     const gecenAy = Y.ayKaydir(bugun().slice(0, 7), -1);
     if (x.kontrol === 'esit') return html`<span class="rozet iyi"><${Ikon} ad="daire_tik" />${cevir("Tutuyor")}</span>`;
     if (x.kontrol === 'fark') return html`<span class="rozet yok"><${Ikon} ad="uyari" />${cevir("Fark var")}</span>`;
+    if (x.kontrol === 'adet_eksik') return html`<span class="rozet bilgi"><${Ikon} ad="fatura" />${cevir("Fatura yüklü · Öğün adetleri eksik")}</span>`;
     if (x.kontrol === 'bekliyor') return x.ay === bugun().slice(0, 7) ? html`<span class="rozet bilgi"><${Ikon} ad="saat" />${cevir("Ay sürüyor")}</span>`
       : x.ay === gecenAy ? html`<span class="rozet kritik"><${Ikon} ad="fatura" />${cevir("Fatura bekleniyor")}</span>` : html`<span class="soluk kucuk">${cevir("Fatura girilmedi")}</span>`;
     return html`<span class="soluk">—</span>`;
@@ -530,7 +531,9 @@
         <${K.Kpi} vurgu ikon="yemek" ad="Bu ay" deger=${ay.toplam} birim="öğün" alt=${Y.OGUNLER.map((o) => `${ay.adet[o.id]} ${cevir(o.ad).toLocaleLowerCase(NT.dil.yerel())}`).join(' · ')} />
         <${K.Kpi} ikon="kisi" ad="Öğle ortalaması" deger=${ay.gunSay ? K.sayiYaz(ay.adet.ogle / ay.gunSay, 1) : '—'} alt=${NT.dil.m("{0} günde", ay.gunSay)} />
         <${K.Kpi} ikon="uyari" ad="Girilmemiş gün" deger=${eksik.length} alt=${eksik.length ? eksik.slice(0, 3).map(kisaTarih).join(', ') + (eksik.length > 3 ? '…' : '') : cevir("Hepsi girildi")} />
-        <${K.Kpi} ikon="fatura" ad=${Y.ayAdi(gecen.ay)} deger=${gecen.toplam} birim="öğün" alt=${gecen.kontrol === 'esit' ? cevir("Fatura tutuyor") : gecen.kontrol === 'fark' ? cevir("Faturada fark var") : gecen.toplam ? cevir("Fatura girilmedi") : '—'} />
+        <${K.Kpi} ikon="fatura" ad=${Y.ayAdi(gecen.ay)} deger=${gecen.toplam} birim="öğün" alt=${cevir({
+          esit: "Fatura tutuyor", fark: "Faturada fark var", adet_eksik: "Fatura yüklü · Öğün adetleri eksik", bekliyor: "Fatura girilmedi", yok: "—",
+        }[gecen.kontrol])} />
       </div>
       <div class="tz-izgara">
         <div class="tz-sutun">
@@ -808,7 +811,7 @@
     K.excel(`yemek-faturalari-${bugun()}.xlsx`, { sayfa: 'Yemek faturaları', sutunlar: [14, 9, 9, 9, 9, 9, 9, 9, 9, 14, 14].map((genislik) => ({ genislik })),
       baslik: ['Dönem', 'Öğle (biz)', 'Öğle (fatura)', 'Kahvaltı (biz)', 'Kahvaltı (fatura)', 'Akşam (biz)', 'Akşam (fatura)', 'Toplam (biz)', 'Toplam (fatura)', 'Durum', 'Fatura no'],
       satirlar: liste.map((x) => ({ hucreler: [metin(Y.ayAdi(x.ay)), ...Y.OGUNLER.flatMap((o) => [sayiH(x.adet[o.id]), sayiH(x.girilen.includes(o) ? x.fatura[o.id] : '')]), sayiH(x.toplam), sayiH(x.girilen.length ? x.faturaToplam : ''),
-        metin({ esit: 'Tutuyor', fark: 'Fark var', bekliyor: 'Fatura girilmedi', yok: '' }[x.kontrol]), metin(x.fatura?.faturaNo || '')] })) });
+        metin({ esit: 'Tutuyor', fark: 'Fark var', adet_eksik: 'Fatura yüklü · Öğün adetleri eksik', bekliyor: 'Fatura girilmedi', yok: '' }[x.kontrol]), metin(x.fatura?.faturaNo || '')] })) });
   }
 
   /* ---------------- Arama: menüde yemek, gün notu ---------------- */
@@ -845,7 +848,11 @@
       { id: 'takvim', ad: 'Takvim', ikon: 'takvim', sayac: (d) => Y.tumEksikler(d).length },
       { id: 'menu', ad: 'Menü', ikon: 'yemek' },
       { id: 'kafe', ad: 'Kafe', ikon: 'kahve' },
-      { id: 'faturalar', ad: 'Faturalar', ikon: 'fatura', sayac: (d) => { const g = Y.ayOzet(d, Y.ayKaydir(bugun().slice(0, 7), -1)); return d.kayitlar('fatura').filter((f) => Y.ayOzet(d, f.ay).kontrol === 'fark').length + (g.kontrol === 'bekliyor' ? 1 : 0); } },
+      { id: 'faturalar', ad: 'Faturalar', ikon: 'fatura', sayac: (d) => {
+        const gecen = Y.ayOzet(d, Y.ayKaydir(bugun().slice(0, 7), -1));
+        const fark = d.kayitlar('fatura').filter((f) => Y.ayOzet(d, f.ay).kontrol === 'fark').length;
+        return fark + (['bekliyor', 'adet_eksik'].includes(gecen.kontrol) ? 1 : 0);
+      } },
       { id: 'ayarlar', ad: 'Ayarlar', ikon: 'ayar' },
     ],
     sayfalar: { genel: GenelBakis, takvim: Takvim, menu: MenuSayfasi, kafe: KafeSayfasi, faturalar: Faturalar, ayarlar: Ayarlar },

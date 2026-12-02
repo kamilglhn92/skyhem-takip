@@ -34,6 +34,8 @@
 
   /* dikkat(d): karşılama ekranındaki "dikkat bekleyenler" şeridi için [{ metin, sekme }] (her modülün hesap.js'inde). */
   const MODULLER = [
+    ...((demo ? NT.c.tedarikSunumuAcik(q) : NT.c.tedarikYetkili()) ? [{ id: 'tedarik', ad: 'Tedarik Takip', aciklama: 'Sipariş havuzu, alışveriş fişleri, ay sonu faturaları ve ürün karşılaştırması', ikon: 'kutu', hazir: true, sunum: demo,
+      ozet: (d) => demo ? [cevir('Yoğun örnek verilerle açılır')] : [NT.dil.m('{0} alışveriş listesi', d.kayitlar('liste').length)] }] : []),
     { id: 'numune', ad: 'Numune Takip', aciklama: 'Numune şişeleri: dolum, müşteriye gönderi, raf sayımı', ikon: 'dolum', hazir: true, ozet: numuneOzet, dikkat: numuneDikkat },
     { id: 'satis', ad: 'Satış Takip', aciklama: 'Sevkiyatlar, müşteriler, partiler, gümrük klipsleri ve satış raporu', ikon: 'sevk', hazir: true, ozet: (d) => NT.satis.ozet(d), dikkat: (d) => NT.satis.dikkat(d) },
     { id: 'su', ad: 'İçme Suyu', aciklama: 'Damacana ve bardak su siparişi, teslimat, fatura kontrolü', ikon: 'damacana', hazir: true, ozet: (d) => NT.su.ozet(d), dikkat: (d) => NT.su.dikkat(d) },

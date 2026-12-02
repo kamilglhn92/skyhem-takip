@@ -4,7 +4,8 @@
  * Koleksiyonlar:
  *   siparis  { no: SU-YYYY-NNNN, tarih, kisi (siparişi veren), damacana, bardak, limonata (istenen adet; bardak ve limonata = koli), notlar,
  *              iptal, iptalNeden, iptalTarihi, kapandi, kapanisNot }   — kapandi: kalanı gelmeyecek, sipariş kapatıldı
- *   teslim   { siparis (id), tarih, kisi (teslim alan), damacana, bardak, limonata, fisBelge (su fişi görseli), notlar }         — bir sipariş birden fazla teslimatla (kısmi) gelebilir
+ *   sipariş fişi: siparis.fisBelge dizisinde tek dosya.
+ *   teslim   { siparis (id), tarih, kisi, damacana, bardak, limonata, notlar, fisBelge (eski kayıtlar) }
  *   fiyat    { tarih (geçerlilik başlangıcı), damacana, bardak, limonata, kdv (%), aciklama }
  *   fatura   { ay: 'YYYY-MM', tutar, faturaNo, faturaTarihi, notlar, ekler } — anahtar 'ay-YYYY-MM' (aynı ay tek kayıt)
  *   ayar     'genel' { tedarikci, telefon, mesaj, koliBardak, bardakMl, damacanaL }
@@ -106,7 +107,7 @@
     return [...m.values()].sort((x, y) => (x.ay < y.ay ? -1 : 1)).map((x) => {
       const faturaVar = !!(x.fatura && x.fatura.tutar !== '' && x.fatura.tutar != null);
       const fark = faturaVar ? sayi(x.fatura.tutar) - x.toplam : 0;
-      const kontrol = faturaVar ? (Math.abs(fark) < 0.01 ? 'esit' : 'fark') : x.toplam > 0 ? 'bekliyor' : 'yok';
+      const kontrol = faturaVar ? (Math.abs(fark) < 0.01 ? 'esit' : 'fark') : faturaPdf(x.fatura) ? 'dogrula' : x.toplam > 0 ? 'bekliyor' : 'yok';
       return { ...x, faturaVar, fark, kontrol };
     });
   }
@@ -189,5 +190,6 @@
       fark && { metin: (NT.dil?.m("{0} ayda su faturası farkı", fark) ?? `${fark} ayda su faturası farkı`), sekme: 'faturalar' }].filter(Boolean);
   }
 
-  NT.su = { URUNLER, bosAdet, VARSAYILAN, AY_ADLARI, ayAdi, faturaAnahtari, ayar, litre, fiyatlar, fiyatBul, teslimler, durum, acikMi, teslimTutar, gecerliTeslimler, aylar, yilAylari, aylikLitre, liste, whatsappMetni, whatsappAdresi, sonAdetler, ozet, dikkat };
+  const faturaPdf = (f) => f?.ekler?.find((x) => x.dosya === f.pdfDosya || (!f.pdfDosya && (/\.pdf$/i.test(x.ad || '') || x.tur === 'application/pdf')));
+  NT.su = { URUNLER, bosAdet, VARSAYILAN, AY_ADLARI, ayAdi, faturaAnahtari, ayar, litre, fiyatlar, fiyatBul, teslimler, durum, acikMi, teslimTutar, gecerliTeslimler, aylar, yilAylari, aylikLitre, liste, whatsappMetni, whatsappAdresi, sonAdetler, ozet, dikkat, faturaPdf };
 })(typeof window !== 'undefined' ? window : globalThis);

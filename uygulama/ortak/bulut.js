@@ -272,7 +272,9 @@
     // Numune dışındaki tablolarda (Personel talepleri vb.) güncel kayıtla hazırlanan olaylar doğrudan o tabloya yazılır;
     // sunucu (RLS) reddederse işlem hata verir, yerel günlüğe eklenmez.
     async numuneIslem(hazirla) {
-      if (this.tablo !== 'olaylar') {
+      const kosulluIslev = this.tablo === 'olaylar' ? 'numune_kosullu_kaydet'
+        : this.tablo === 'olaylar_tedarik' ? 'tedarik_kosullu_kaydet' : '';
+      if (!kosulluIslev) {
         await this.tara();
         if (!this.cevrimici || this.bekleyen.length) throw new Error('İşlem için sunucu bağlantısı gerekir.');
         if (this.sirali.length !== this.olaylar.size) this.yenidenHesapla();
@@ -296,7 +298,7 @@
         const sira = this.sonSira;
         const olaylar = this.olayOlustur(hazirla(this));
         if (!olaylar.length) return olaylar;
-        const yazildi = await istek(this.kod, 'rpc/numune_kosullu_kaydet', {
+        const yazildi = await istek(this.kod, 'rpc/' + kosulluIslev, {
           method: 'POST', govde: { beklenen_sira: sira, hareketler: olaylar },
         });
         if (yazildi === true) {
@@ -374,8 +376,9 @@
     async ekYaz(dosya, { gizli = false, talep = false, isFotografi = false, menu = false } = {}) {
       if (dosya.size > EK_SINIRI) throw new Error(`Dosya çok büyük (${Math.round(dosya.size / 1048576)} MB). En fazla 8 MB yüklenebilir.`);
       const uzanti = (dosya.name.match(/\.[a-z0-9]{1,5}$/i) || [''])[0].toLowerCase();
-      // Su belgeleri, ilgili sipariş veya fatura kaydedilmeden önce de Su yetkisine tabidir.
-      const ad = `${this.tablo === 'olaylar_su' ? 'su-' : ''}${NT.c.uid(12)}${uzanti}`;
+      // Modül ekleri, belge kaydına bağlanmadan önce de ilgili erişim kuralına tabidir.
+      const onEk = this.tablo === 'olaylar_su' ? 'su-' : this.tablo === 'olaylar_tedarik' ? 'tedarik-' : '';
+      const ad = `${onEk}${NT.c.uid(12)}${uzanti}`;
       const bilgi = { dosya: ad, ad: dosya.name, tur: dosya.type || '', boyut: dosya.size };
       await istek(this.kod, 'ekler', { method: 'POST', govde: { ...bilgi, veri: await base64(dosya), ...(isFotografi ? { is_fotografi: true } : {}), ...((menu || this.tablo === 'olaylar_uretim') ? { personel_ortak: true } : {}), ...(gizli ? { gizli: true } : {}), ...(talep ? { talep: true } : {}) }, prefer: 'return=minimal', sure: 120000 });
       this.ekOnbellek.set(ad, dosya);
@@ -425,8 +428,28 @@
   const surumNotlari = async (surum, kod) => (
     await istek(kod, 'uygulama_surum?select=notlar&surum=eq.' + encodeURIComponent(surum), { sure: 7000 })
   )[0]?.notlar || '';
+  async function surumHedefliNotlari(surum) {
+    try {
+      const satirlar = await istek('', 'uygulama_surum_notu?select=metin&surum=eq.' + encodeURIComponent(surum) + '&order=sira', { sure: 7000 });
+      return satirlar.map((x) => x.metin);
+    } catch (e) {
+      if (e.name === 'SunucuHatasi' && /"code"\s*:\s*"(PGRST205|42P01)"/.test(e.detay || '')) return [];
+      throw e;
+    }
+  }
   /* İşlem defteri hiçbir cihaz önbelleğine yazılmaz; yetki her okumada sunucuda denetlenir. */
   const islemKayitlariniOku = (sorgu) => istek('', 'islem_kaydi?' + sorgu);
   const izinTalebiDuzenle = (anahtar,bilgiler) => istek('', 'rpc/izin_talebi_duzenle', { method:'POST', govde:{anahtar,bilgiler} });
-  NT.bulut = { kodDogrula, SUNUCU, uygulamaOnerisiYaz, uygulamaOnerileriniOku, uygulamaOnerisiKarar, uygulamaOnerisiSil, surumOkunduMu, surumOkunduYaz, surumNotlari, islemKayitlariniOku, izinTalebiDuzenle };
+  const uretimFormlariniOku = () => istek('', 'uretim_form_sablonlari?select=kod,ad,excel_adi,sayfa_sayisi,onizleme_veri&order=kod');
+  const tedarikTalepDurumu = (anahtarlar) => istek('', 'rpc/tedarik_talep_durumu', { method:'POST', govde:{anahtarlar} });
+  async function uretimFormuOku(kod, excel = false) {
+    const alan = excel ? 'excel_veri' : 'pdf_veri';
+    const [form] = await istek('', 'uretim_form_sablonlari?select=' + alan + '&kod=eq.' + encodeURIComponent(kod));
+    if (!form) throw hataYap('Form bulunamadı.', 'NotFoundError');
+    const dosya = Uint8Array.from(atob(form[alan]), (karakter) => karakter.charCodeAt(0));
+    const tur = excel ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'application/pdf';
+    return new Blob([dosya], { type: tur });
+  }
+
+  NT.bulut = { kodDogrula, SUNUCU, uygulamaOnerisiYaz, uygulamaOnerileriniOku, uygulamaOnerisiKarar, uygulamaOnerisiSil, surumOkunduMu, surumOkunduYaz, surumNotlari, surumHedefliNotlari, islemKayitlariniOku, izinTalebiDuzenle, uretimFormlariniOku, uretimFormuOku, tedarikTalepDurumu };
 })();

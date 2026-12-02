@@ -19,6 +19,8 @@
   const batchGoster = (p) => String(p ?? '').replace(/^BATCH #/, 'Batch #');
   const ayniListe = (a, b) => JSON.stringify([...a].map(kod).sort()) === JSON.stringify([...b].map(kod).sort());
   const toplam = (liste) => liste.reduce((t, x) => t + x.gram, 0);
+  const acikIbcSiniri = 980000;
+  const acikIbc = (i) => i?.ambalaj === 'IBC' && i.durum === 'serbest' && i.gram > 0 && i.gram < acikIbcSiniri;
   const pozitif = (v) => Number.isSafeInteger(v) && v > 0 && v <= 1000000000;
   function gram(v) {
     const s = String(v ?? '').trim().replace(',', '.');
@@ -131,7 +133,8 @@
           if (h.bosKonum == null && h.bosStoktanDus !== false) eskiNumaralar.delete(eskiId);
           ibcler.set(i.no, { ...i, konum: h.konum || oncekiKonum || '', ambalaj: h.ambalaj || 'IBC', urun: k?.urun || h.urun, kaynak: k?.yer || '', kaynakId: k?.id || '', kaynakTur: k?.tur || 'acilis',
             partiler: k ? [...k.partiler.keys()] : h.partiler,
-            tarih: h.tarih, durum: h.siparis ? 'ayrildi' : 'serbest', siparis: h.siparis || '' });
+            tarih: h.tarih, durum: h.siparis ? 'ayrildi' : 'serbest', siparis: h.siparis || '',
+            girisler: [{ kaynak: k?.yer || '', kaynakId: k?.id || '', gram: i.gram, partiler: k ? [...k.partiler.keys()] : h.partiler, tarih: h.tarih }] });
         }
       } else if (h.tip === 'sayim') {
         // Sayım düzeltmesi: kaynağın bakiyesi sayılan net kg'a eşitlenir. Batch de düzeltildiyse,
@@ -140,11 +143,35 @@
           if (h.partiler) {
             const eski = [...k.partiler.keys()];
             for (const i of ibcler.values()) {
-              if (i.kaynakId === k.id && i.durum === 'serbest' && ayniListe(i.partiler, eski)) i.partiler = [...h.partiler];
+              if (i.durum !== 'serbest' || !i.girisler) continue;
+              const gruplar = i.girisler.filter((g) => g.kaynakId === k.id && ayniListe(g.partiler, eski));
+              if (!gruplar.length) continue;
+              for (const g of gruplar) g.partiler = [...h.partiler];
+              i.partiler = [...new Set(i.girisler.flatMap((g) => g.partiler).map(kod))];
             }
-            k.partiler = new Map(h.partiler.map((p) => [p, h.partiler.length > 1 ? null : h.gram]));
+          }
+          if (h.partiler || h.gram !== k.gram) {
+            const sayilanPartiler = h.partiler || [...k.partiler.keys()];
+            k.partiler = new Map(sayilanPartiler.map((p) => [p, sayilanPartiler.length === 1 ? h.gram : null]));
           }
           k.gram = h.gram;
+        }
+      } else if (h.tip === 'ibc_tamamla' || h.tip === 'ibc_numune') {
+        const kaynakIbc = ibcler.get(kod(h.kaynakIbc));
+        const kaynak = kaynakIbc || k;
+        const hedef = h.tip === 'ibc_tamamla' ? ibcler.get(kod(h.hedefIbc)) : null;
+        if (kaynak && (h.tip === 'ibc_numune' || hedef)) {
+          const partiler = h.stokPartileri || (kaynakIbc ? kaynakIbc.partiler : [...k.partiler.keys()]);
+          kaynak.gram -= h.gram;
+          if (hedef) {
+            hedef.gram += h.gram;
+            hedef.partiler = [...new Set([...(hedef.partiler || []), ...partiler].map(kod))];
+            hedef.girisler.push({ kaynak: h.kaynakAdi || kaynakIbc?.no || k?.yer, kaynakId: kaynakIbc ? '' : k.id, gram: h.gram, partiler, tarih: h.tarih });
+          }
+          if (kaynakIbc?.gram === 0) {
+            ibcler.delete(kaynakIbc.no);
+            if (h.bosIbcKonum) kirliEkle('IBC', h.bosIbcKonum, 1, not(h, h.tip === 'ibc_numune' ? 'Numune alındı, yıkanmadı' : 'IBC’ye aktarıldı, yıkanmadı'));
+          }
         }
       } else if (h.tip === 'ibc_dolum') {
         // IBC'den varile: varillerin toplamı kaynak IBC'den düşer; IBC tamamen boşalırsa dolu stoktan çıkar, boş IBC seçilen konuma döner.
@@ -242,6 +269,19 @@
       const gerekce = String(h.aciklama ?? '').trim();
       if (!gerekce || gerekce.length > 200) return 'Düzeltmenin gerekçesini yazın.';
     }
+    if (h.tip === 'ibc_tamamla' || h.tip === 'ibc_numune') {
+      const ibc = s.ibcler.get(kod(h.kaynakIbc));
+      const hedef = s.ibcler.get(kod(h.hedefIbc));
+      const kaynak = ibc || k;
+      if (!kaynak || !pozitif(h.gram) || h.gram > kaynak.gram ||
+          (h.kaynakIbc ? !acikIbc(ibc) || h.kaynak : k.tur !== 'isotank' || k.cins !== 'urun')) {
+        return 'Açık IBC’yi veya kaynak bakiyesini kontrol edin.';
+      }
+      if (h.tip === 'ibc_tamamla' && (!acikIbc(hedef) || hedef === kaynak || kod(hedef.urun) !== kod(kaynak.urun)
+          || !pozitif(hedef.gram + h.gram))) return 'Aynı üründeki açık IBC’yi ve aktarılan net kg değerini kontrol edin.';
+      if (h.tip === 'ibc_numune' && !ibc) return 'Numune için açık bir IBC seçin.';
+      if (ibc && h.gram === ibc.gram && !konumlar.includes(h.bosIbcKonum)) return 'Boşalan IBC’nin konumunu seçin.';
+    }
     if (['aktar', 'tuketim', 'dolum'].includes(h.tip)) {
       if (!k || !pozitif(h.gram) || h.gram > k.gram) return 'Net kg değerini ve kaynak bakiyesini kontrol edin.';
       if (h.tip === 'tuketim' && (k.cins === 'urun' || !h.parti)) return 'Tüketim için hammadde ve üretim batch’i seçin.';
@@ -294,5 +334,5 @@
   }
   /* Dolu stokta (sevk edilmemiş) olan numaralar; aynı numarayla yeniden dolum yapılamaz. */
   const kullanimda = (s, nolar) => nolar.filter((no) => { const i = s.ibcler.get(kod(no)); return i && i.durum !== 'sevk'; });
-  NT.uretimStoku = { konumlar, cinsler, urunler, kod, batchKod, batchGoster, ayniListe, tankId, uretimId, gram, seri, toplam, hesapla, dogrula, sonrakiNo, kullanimda };
+  NT.uretimStoku = { konumlar, cinsler, urunler, kod, batchKod, batchGoster, ayniListe, tankId, uretimId, gram, seri, toplam, hesapla, dogrula, sonrakiNo, kullanimda, acikIbcSiniri, acikIbc };
 })(typeof window !== 'undefined' ? window : globalThis);

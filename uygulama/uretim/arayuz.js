@@ -634,6 +634,68 @@
         : gruplar(liste, grup).map(([ad, l]) => html`<${K.Kart} key=${ad} baslik=${ad} sag=${html`${grup === 'parti' && ad !== bosGrup() ? html`<button class="d kucuk-d" onClick=${() => partiAc(ad)}>${c('Parti dosyası', 'Batch file')} →</button>` : ''}<span class="rozet">${l.length}</span>`}>
           <div class="kart-ic"><${KayitListesi} liste=${l} /></div><//>`)}`;
   }
+  function UretimFormlari() {
+    const sunum = new URLSearchParams(location.search).has('demo');
+    const [formlar, setFormlar] = useState(null);
+    const [hata, setHata] = useState(false);
+    const [deneme, setDeneme] = useState(0);
+    const [acilan, setAcilan] = useState(null);
+    useEffect(() => {
+      if (sunum) return;
+      let etkin = true;
+      NT.bulut.uretimFormlariniOku().then((liste) => {
+        if (etkin) setFormlar(liste);
+      }).catch(() => { if (etkin) setHata(true); });
+      return () => { etkin = false; };
+    }, [sunum, deneme]);
+
+    async function dosyaAc(form, excel) {
+      let pencere;
+      setAcilan(form.kod);
+      try {
+        if (!excel) {
+          pencere = window.open('about:blank', '_blank');
+          if (pencere) pencere.opener = null;
+        }
+        const dosya = await NT.bulut.uretimFormuOku(form.kod, excel);
+        if (!pencere || pencere.closed) {
+          NT.c.indir(excel ? form.excel_adi : form.kod + '.pdf', dosya);
+          return;
+        }
+        const adres = URL.createObjectURL(dosya);
+        pencere.location.replace(adres);
+        setTimeout(() => URL.revokeObjectURL(adres), 60_000);
+      } catch {
+        pencere?.close();
+        bildir(c('Form açılamadı. Tekrar deneyin.', 'Could not open the form. Try again.'), { tur: 'hata' });
+      } finally {
+        setAcilan(null);
+      }
+    }
+
+    return html`<${K.Selam} baslik=${c('Üretim Formları', 'Production Forms')}>
+        ${c('Boş formu açın ve PDF görüntüleyicisinden yazdırın.', 'Open the blank form and print it from the PDF viewer.')}<//>
+      ${sunum ? html`<${K.Kart}><${BosDurum} ikon="belge" baslik=${c('Boş formlar kişisel hesapla açılır.', 'Sign in to open blank forms.')} /><//>`
+        : hata ? html`<${K.Kart}><div class="kart-ic" role="status">
+            <p>${c('Üretim formları yüklenemedi.', 'Could not load production forms.')}</p>
+            <button class="d" type="button" onClick=${() => { setHata(false); setDeneme((n) => n + 1); }}>${c('Tekrar dene', 'Try again')}</button>
+          </div><//>`
+          : !formlar ? html`<p role="status">${c('Yükleniyor…', 'Loading…')}</p>`
+            : !formlar.length ? html`<${K.Kart}><${BosDurum} ikon="belge" baslik=${c('Yazdırılabilir form yok.', 'No printable forms.')} /><//>`
+              : html`<div class="ur-bos-formlar">${formlar.map((form) => html`<${K.Kart} key=${form.kod}>
+                  <div class="kart-ic ur-bos-form">
+                    <div><b>${form.kod} · ${c(form.ad)}</b><div class="soluk kucuk">${m('{0} sayfa', '{0} pages', form.sayfa_sayisi)}</div></div>
+                    <button class="ur-form-onizleme" type="button" aria-label=${m('{0} önizlemesini aç', 'Open preview for {0}', form.kod)}
+                      disabled=${acilan !== null} onClick=${() => dosyaAc(form, false)}>
+                      <img src=${'data:image/jpeg;base64,' + form.onizleme_veri} alt="" loading="lazy" decoding="async" />
+                    </button>
+                    <div class="dugmeler">
+                      <button class="d ana-d" type="button" disabled=${acilan !== null} onClick=${() => dosyaAc(form, false)}><${Ikon} ad="yazici" boyut=${16} />${c('Aç ve yazdır', 'Open and print')}</button>
+                      <button class="d" type="button" disabled=${acilan !== null} onClick=${() => dosyaAc(form, true)}><${Ikon} ad="indir" boyut=${16} />${c('Orijinal Excel’i indir', 'Download original Excel')}</button>
+                    </div>
+                    ${acilan === form.kod && html`<span class="soluk kucuk" role="status">${c('Yükleniyor…', 'Loading…')}</span>`}
+                  </div><//>`)} </div>`}`;
+  }
   const bosGrup = () => c('Partisiz', 'No batch');
   /* Kayıtları form türüne (FR-011 1/2, 2/2 …) ya da partiye göre gruplar; parti grupları en yeni parti üstte. */
   function gruplar(liste, grup) {
@@ -687,11 +749,12 @@
       { id: 'partiler', ad: 'Partiler', ikon: 'dolum' },
       { id: 'grafikler', ad: 'Grafikler', ikon: 'grafik' },
       { id: 'formlar', ad: 'Formlar', ikon: 'belge', sayac: (d) => U.bekleyenTaramalar(d).length + U.kontrolBekleyen(d).length },
+      { id: 'uretim_formlari', ad: 'Üretim Formları', ikon: 'yazici' },
       { id: 'hammadde', ad: 'Hammadde kabul', ikon: 'alim' },
       { id: 'vardiya', ad: 'Vardiya devri', ikon: 'saat' },
       { id: 'ayarlar', ad: 'Ayarlar', ikon: 'ayar' },
     ],
-    sayfalar: { genel: GenelBakis, partiler: Partiler, grafikler: Grafikler, formlar: Formlar, hammadde: Hammadde, vardiya: Vardiya,
+    sayfalar: { genel: GenelBakis, partiler: Partiler, grafikler: Grafikler, formlar: Formlar, uretim_formlari: UretimFormlari, hammadde: Hammadde, vardiya: Vardiya,
       ayarlar: () => html`<${K.AyarlarSayfasi} cop=${{ kayit: { ad: 'Üretim kaydı', ozet: (r) => `${r.form || ''} ${r.parti || ''}` } }} />` },
     eylemler: [
       { ad: 'Form tara', alt: 'PDF ya da fotoğraf', ikon: 'kamera', tus: 'T', fn: taraAc },

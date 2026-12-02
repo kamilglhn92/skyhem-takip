@@ -569,7 +569,7 @@
 
   function Yenilikler({ surum, notlar, hesap, ad }) {
     const [acik, setAcik] = useState(false);
-    const [metin, setMetin] = useState('');
+    const [maddeler, setMaddeler] = useState([]);
     const pencere = useRef();
     const anahtar = 'nt.surum-okundu.' + (hesap?.kullanici || 'yerel.' + ad) + '.' + surum;
     const yerelOku = () => { try { return localStorage.getItem(anahtar); } catch { return null; } };
@@ -584,14 +584,19 @@
         } else if (!durum) {
           const okundu = hesap && await NT.bulut.surumOkunduMu(surum).catch(() => false);
           if (okundu) { yerelYaz('evet'); return; }
-          const yazi = notlar || await NT.bulut.surumNotlari(surum, NT.baglanti.kod || '').catch(() => '');
-          if (aktif && yazi.trim() && !yerelOku()) { setMetin(yazi); setAcik(true); }
+          const [ortak, hedefli] = await Promise.all([
+            notlar || NT.bulut.surumNotlari(surum, NT.baglanti.kod || ''),
+            hesap ? NT.bulut.surumHedefliNotlari(surum) : [],
+          ]);
+          const gosterilecek = [...ortak.split(/\r?\n/), ...hedefli].map((s) => s.replace(/^\s*[-•]\s*/, '').trim()).filter(Boolean);
+          if (aktif && gosterilecek.length && !yerelOku()) { setMaddeler(gosterilecek); setAcik(true); }
         }
       }
+      const yukle = () => getir().catch(() => {}); // Bağlantı dönünce ortak ve hedefli notlar birlikte tekrar okunur.
       window.addEventListener('storage', digerSekme);
-      window.addEventListener('online', getir);
-      getir();
-      return () => { aktif = false; window.removeEventListener('storage', digerSekme); window.removeEventListener('online', getir); };
+      window.addEventListener('online', yukle);
+      yukle();
+      return () => { aktif = false; window.removeEventListener('storage', digerSekme); window.removeEventListener('online', yukle); };
     }, [anahtar]);
     useLayoutEffect(() => {
       if (acik && pencere.current && !pencere.current.open) pencere.current.showModal();
@@ -603,7 +608,6 @@
       if (hesap) NT.bulut.surumOkunduYaz(surum).then(() => yerelYaz('evet')).catch(() => {});
     }
     if (!acik) return null;
-    const maddeler = metin.split(/\r?\n/).map((s) => s.replace(/^\s*[-•]\s*/, '').trim()).filter(Boolean);
     return html`<dialog class="modal dar nt-yenilikler" ref=${pencere} aria-labelledby="nt-yenilik-baslik" onCancel=${(e) => e.preventDefault()}>
       <div class="modal-bas"><h2 id="nt-yenilik-baslik">${cevir('Bu sürümde neler yeni?')}</h2><span class="rozet iyi">${NT.c.surumYaz(surum)}</span></div>
       <div class="modal-ic"><ul class="nt-yenilik-listesi">${maddeler.map((s) => html`<li>${cevir(s)}</li>`)}</ul></div>
@@ -775,7 +779,7 @@
      Dosya sürükle-bırak da olur. Değer, Ekler ile aynı biçimde dosya listesidir. `eski`: eski kayıtlardaki numara vb. */
   /* kamera: telefonda dosya seçici yerine doğrudan arka kamerayı açar (capture="environment"); masaüstünde dosya seçimi kalır. */
   function BelgeKutusu({ baslik, ipucu, ekler = [], degis, foto, kamera, kameraVeGaleri, eski, gizli, talep, isFotografi,
-    kilitli, yuklemeDegis, children }) {
+    kilitli, yuklemeDegis, tekDosya = false, children }) {
     const [yukleniyor, setYukleniyor] = useState(false);
     const [surukle, setSurukle] = useState(false);
     const girdi = useRef();
@@ -784,13 +788,17 @@
     const ikiSecenek = foto && kameraVeGaleri;
     const yukle = async (dosyalar) => {
       if (!dosyalar.length || kilitli || yukleme.current) return;
+      if (tekDosya && (dosyalar.length > 1 || dosyalar.some((f) => !f.type.startsWith('image/') && !/\.pdf$/i.test(f.name)))) {
+        bildir(cevir('Tek bir görsel veya PDF seçin.', 'Choose one image or PDF.'), { tur:'hata' });
+        return;
+      }
       yukleme.current = true;
       setYukleniyor(true);
       yuklemeDegis?.(true);
       try {
         const yeni = [];
         for (const f of dosyalar) yeni.push(await NT.baglanti.depo.ekYaz(await resimKucult(f), { gizli: !!gizli, talep: !!talep, isFotografi: !!isFotografi }));
-        degis([...ekler, ...yeni]);
+        degis(tekDosya ? yeni : [...ekler, ...yeni]);
       } catch (err) {
         bildir(cevir('Dosya yüklenemedi', 'File upload failed') + ': ' + err.message, { tur: 'hata' });
       } finally {
@@ -817,11 +825,11 @@
         <button type="button" class="belge-kaldir" disabled=${devreDisi} title=${cevir("Kaldır")} onClick=${() => degis(ekler.filter((x) => x !== ek))}><${Ikon} ad="kapat" boyut=${12} /></button>
       </div>`)}</div>`}
       <div class="belge-alt">
-        <button type="button" class="d kucuk-d" disabled=${devreDisi} onClick=${() => girdi.current.click()}><${Ikon} ad="yukle" boyut=${15} />${yukleniyor ? cevir("Yükleniyor…") : ikiSecenek ? cevir("Galeriden seç", "Choose from gallery") : tamam ? cevir("Ekle") : kamera ? cevir("Fotoğraf çek", "Take a photo") : foto ? cevir("Fotoğraf yükle") : cevir("Belge yükle")}</button>
+        <button type="button" class="d kucuk-d" disabled=${devreDisi} onClick=${() => girdi.current.click()}><${Ikon} ad="yukle" boyut=${15} />${yukleniyor ? cevir("Yükleniyor…") : ikiSecenek ? cevir("Galeriden seç", "Choose from gallery") : tamam ? (tekDosya ? cevir('Belgeyi değiştir','Replace document') : cevir("Ekle")) : kamera ? cevir("Fotoğraf çek", "Take a photo") : foto ? cevir("Fotoğraf yükle") : cevir("Belge yükle")}</button>
         ${ikiSecenek && html`<button type="button" class="d kucuk-d" disabled=${devreDisi} onClick=${() => kameraGirdisi.current.click()}><${Ikon} ad="kamera" boyut=${15} />${cevir("Kamerayla çek", "Take a photo")}</button>`}
         ${!tamam && !yukleniyor && html`<span class="ipucu">${ipucu || (foto ? cevir("veya buraya sürükleyin") : cevir("PDF ya da görsel; buraya da sürükleyebilirsiniz"))}</span>`}
       </div>
-      <input ref=${girdi} type="file" multiple accept=${foto ? 'image/*' : 'image/*,application/pdf'} capture=${foto && kamera && !ikiSecenek ? 'environment' : undefined} disabled=${devreDisi} class="gizli" onChange=${dosyaSecildi} />
+      <input ref=${girdi} type="file" multiple=${!tekDosya} accept=${foto ? 'image/*' : 'image/*,application/pdf'} capture=${foto && kamera && !ikiSecenek ? 'environment' : undefined} disabled=${devreDisi} class="gizli" onChange=${dosyaSecildi} />
       ${ikiSecenek && html`<input ref=${kameraGirdisi} type="file" accept="image/*" capture="environment" disabled=${devreDisi} class="gizli" onChange=${dosyaSecildi} />`}
     </div>`;
   }

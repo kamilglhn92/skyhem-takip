@@ -306,3 +306,35 @@
 .pn-k-diger .pn-kart-gorsel { background-image: var(--pn-diger); }
 .pn-simge.pn-diger { background-image: var(--pn-diger); }
 /* GENEL TALEP GORSELI BITIS */
+/* İş emirleri merkezi (İş 076): emir türü kartları ve modüller arası açık emir listesi. */
+.pn-emir-turleri { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr)); gap:12px; }
+.pn-emir-turu { position:relative; display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:12px; padding:16px; border:1px solid var(--cizgi2);
+  border-radius:15px; background:var(--yuzey); color:var(--murekkep); text-decoration:none; transition:border-color .18s ease-out, transform .18s ease-out, box-shadow .18s ease-out;
+  animation:pn-gir .45s cubic-bezier(.2,.7,.2,1) backwards; animation-delay:calc(var(--i,0) * 60ms); }
+@media (hover:hover) and (pointer:fine) { .pn-emir-turu:hover { border-color:var(--ana); transform:translateY(-2px); box-shadow:0 9px 26px #173b2412; } }
+.pn-emir-turu:focus-visible { outline:2px solid var(--ana); outline-offset:2px; }
+.pn-emir-ikon { display:grid; place-items:center; width:44px; height:44px; border-radius:12px; background:var(--ana-acik); color:var(--ana-koyu); }
+.pn-emir-yazi { display:grid; gap:2px; min-width:0; }
+.pn-emir-yazi small { color:var(--ikincil); font-size:11.5px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; }
+.pn-emir-yazi b { font-size:15.5px; }
+.pn-emir-yazi span { color:var(--ikincil); font-size:12.5px; line-height:1.35; }
+.pn-emir-ok { color:var(--ana-koyu); }
+.pn-emir-rozet { position:absolute; top:-9px; right:12px; }
+.pn-emir-sayilar { display:flex; gap:6px; flex-wrap:wrap; }
+.pn-emir-liste { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
+.pn-emir-satir { display:grid; grid-template-columns:120px minmax(0,1fr) auto auto; align-items:center; gap:12px; padding:12px 14px; border:1px solid var(--cizgi);
+  border-left:4px solid var(--bilgi); border-radius:12px; background:var(--yuzey); color:var(--murekkep); text-decoration:none; }
+.pn-emir-uretimstok { border-left-color:var(--ana); }
+.pn-emir-satir:hover, .pn-emir-satir:focus-visible { border-color:var(--ana); }
+.pn-emir-modul { font-size:12px; font-weight:700; color:var(--ikincil); }
+.pn-emir-ana { display:grid; gap:2px; min-width:0; }
+.pn-emir-ana span { color:var(--ikincil); font-size:12.5px; overflow-wrap:anywhere; }
+.pn-emir-durum { display:grid; justify-items:end; gap:3px; }
+.pn-emir-durum small { color:var(--soluk); font-size:11.5px; }
+@media (max-width:640px) {
+  .pn-emir-satir { grid-template-columns:minmax(0,1fr) auto; }
+  .pn-emir-modul { grid-column:1 / -1; }
+  .pn-emir-durum { justify-items:start; }
+  .pn-emir-satir > svg { grid-row:2; grid-column:2; }
+}
+@media (prefers-reduced-motion: reduce) { .pn-emir-turu, .pn-emir-turu:hover { animation:none; transition:none; transform:none; } }

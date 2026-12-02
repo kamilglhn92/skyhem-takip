@@ -28,6 +28,7 @@
      (büyük şişenin stoku kendiliğinden düşmez). */
   const DOLUM_KAYNAKLARI = [
     { id: 'IBC', ad: 'IBC', no: 'IBC no / açıklama' },
+    { id: 'AcikIBC', ad: 'Açık IBC', no: 'Kaynak IBC' },
     { id: 'Varil', ad: 'Varil', no: 'Varil no / açıklama' },
     { id: 'İsotank', ad: 'İsotank', no: 'İsotank no' },
     { id: 'Numune', ad: 'Büyük numuneden', no: 'Hangi numune? (örn. 5 L, GN-2026-0012)' },
@@ -404,7 +405,7 @@
   const grupGorselleri = (depo, grup) => grupSatirlari(depo, grup).flatMap((x) => x.gorseller || []);
 
   function emirYaz(depo, id, islem, veri = {}) {
-    return depo.numuneIslem((d) => {
+    const hazirla = (d) => {
       const e = d.kayit('isemri', id);
       const hata = (tr, en) => { throw new Error(NT.dil.t(tr, en)); };
       const yaz = (v) => [{ c: 'isemri', k: id, v }];
@@ -526,7 +527,10 @@
       const fark = adet !== e.adet ? { istenenAdet: e.adet, adet, adetAciklama } : {};
       return [...yaz({ durum: 'tamamlandi', yapanlar, bitis: dolum.tarih, dolumId: id, ...gorselYaz, ...fark }),
         { c: 'dolum', k: id, v: { ...dolum, ...k, no, dolduranlar: yapanlar, isEmriId: id, ...(adet !== e.adet ? { istenenAdet: e.adet, adetAciklama } : {}) } }];
-    });
+    };
+    return islem === 'tamamla' && veri.dolum?.kaynakTur === 'AcikIBC'
+      ? NT.stokAkisi.numuneYaz(depo, hazirla)
+      : depo.numuneIslem(hazirla);
   }
 
   // Gönderi kendi ayırdığı şişeleri kullanabilir. Diğer emirlerin ve gönderilerin ayırdığı miktar korunur.
@@ -630,6 +634,9 @@
   }
 
   function dolumYaz(depo, kayit, op, v = {}) {
+    if (kayit.kaynakTur === 'AcikIBC' && (op !== 'put' || ['stokIbc','kaynakTur','kaynakNo','tarih','urun','parti','ambalaj','adet'].some((alan) => Object.hasOwn(v,alan)))) {
+      throw new Error(T_('Stok bağlantılı numune dolumunda yalnızca stok dışı bilgiler düzenlenebilir.'));
+    }
     if (!kayit.isEmriId) return depo.kaydet([{ c: 'dolum', k: kayit.id, op, v }]);
     return depo.numuneIslem((d) => {
       const dolum = d.kayit('dolum', kayit.id);
