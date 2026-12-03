@@ -134,6 +134,8 @@
         else for (const no of h.numaralar) eskiNumaralar.set(bosId(h.ambalaj,no), {ambalaj:h.ambalaj, konum:h.konum || ''});
         continue;
       }
+      // Sunucu, isotankı 0 kg'a indiren harekete tankKirli yazar (İş 077): boşalan tank yıkanana kadar kirli boştadır.
+      if (h.tankKirli && h.kaynak) kirliTank.set(h.kaynak, [not(h, 'Boşaldı, yıkanmadı')]);
       if ((h.tip === 'giris' && h.tur === 'isotank') || h.tip === 'aktar') { bos.delete(bosId('İsotank', h.yer)); kirliTank.delete(bosId('İsotank', h.yer)); }
       if (h.tip === 'giris') { giris(h, h.kaynak, h.yer, h.tur); continue; }
       const k = kaynaklar.get(h.kaynak);
