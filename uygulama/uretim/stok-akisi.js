@@ -29,7 +29,10 @@
   };
   /* Üretim Stoku'ndan elle verilen emirler (satıştan bağımsız): iptal edilmemiş ve dolumu yapılmamış olanlar. */
   const elleEmirler = (d) => {
-    const kayitlar = d.kayitlar('dolumEmri'), stok = d.kayitlar('stok');
+    // Geri alınan dolum/tamamlama emri kapatmaz; emir yeniden bekleyen olur (İş 077).
+    const tumStok = d.kayitlar('stok');
+    const geriAlinan = new Set(tumStok.filter((x) => x.tip === 'geri_al').map((x) => x.olay));
+    const kayitlar = d.kayitlar('dolumEmri'), stok = tumStok.filter((x) => !geriAlinan.has(x.id));
     return kayitlar.filter((e) => e.tip === 'emir' && !kayitlar.some((x) => x.tip === 'emirIptal' && x.emir === e.id) && !stok.some((x) => x.elleEmir === e.id))
       .map((e) => ({ ...e, elle: true, eksik: e.adet }));
   };

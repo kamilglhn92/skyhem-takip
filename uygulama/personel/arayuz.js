@@ -1071,7 +1071,7 @@
       adres: () => emirAdresi('numune', 'isemirleri', 'hazirla'), yetki: numuneEmriVerebilir },
     { id: 'ambalaj-dolum', modul: 'uretimstok', ikon: 'stok', ad: ['Ambalaj dolumu', 'Container filling'], alt: ['İsotanktan IBC/varil, IBC’den varil', 'Isotank to IBC/drum, IBC to drum'],
       adres: () => emirAdresi('uretimstok', 'emirler', 'dolum'), yetki: stokEmriVerebilir },
-    { id: 'ibc-tamamla', modul: 'uretimstok', ikon: 'arti', ad: ['Açık IBC tamamlama', 'Open IBC top-up'], alt: ['980 kg altındaki IBC aynı üründen doldurulur', 'An IBC under 980 kg is topped up from the same product'],
+    { id: 'ibc-tamamla', modul: 'uretimstok', ikon: 'arti', ad: ['Açık IBC tamamlama', 'Open IBC top-up'], alt: ['960 kg altındaki IBC aynı üründen doldurulur', 'An IBC under 960 kg is topped up from the same product'],
       adres: () => emirAdresi('uretimstok', 'emirler', 'tamamla'), yetki: stokEmriVerebilir },
   ];
   const MODUL_ADI = { numune: ['Numune Takip', 'Sample Tracking'], uretimstok: ['Üretim Stoku', 'Production Stock'] };

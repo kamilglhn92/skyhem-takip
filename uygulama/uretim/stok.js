@@ -12,7 +12,7 @@
   const turlar = { giris: 'Stok girişi', aktar: 'İsotanka aktarım', tuketim: 'Hammadde tüketimi', dolum: 'Ambalaj dolumu', ibc_dolum: 'Ambalaj dolumu',
     bos_giris: 'Boş ambalaj girişi', acilis_ibc: 'Dolu ambalaj açılışı', ayir: 'Siparişe ayırma', birak: 'Ayırmayı kaldırma', sevk: 'Sevk çıkışı', sayim: 'Sayım düzeltmesi',
     kirli_giris: 'Kirli boş ambalaj girişi', kirlendi: 'Kirli olarak ayrıldı', yikandi: 'Yıkandı', atik: 'Atığa ayrıldı',
-    ibc_tamamla: 'Açık IBC tamamlama', ibc_numune: 'IBC’den numune çıkışı' };
+    ibc_tamamla: 'Açık ambalaj tamamlama', ibc_numune: 'IBC’den numune çıkışı', geri_al: 'Geri alma' };
   const durumlar = { serbest: 'Serbest', ayrildi: 'Siparişe ayrıldı', sevk: 'Sevk edildi' };
   const kgDegeri = (g) => (g / 1000).toLocaleString(NT.dil.yerel(), { maximumFractionDigits: 3 });
   const kg = (g) => kgDegeri(g) + ' kg';
@@ -56,8 +56,14 @@
           if (!d.cevrimici) throw new Error('İşlem için sunucu bağlantısı gerekir.');
         }
         const koleksiyon = temizlik ? 'bosTemizlik' : bos ? 'bosAmbalaj' : 'stok';
-        if (!d.kayit(koleksiyon, anahtar.current)) {
-          const hareket = onay();
+        /* onay bir hareket ya da hareket listesi döner (açık ambalaj tamamlama, İş 077). Her hareketin anahtarı sabittir;
+           yarıda kesilen kayıt tekrar denenince yazılmış olanlar atlanır. */
+        const ilk = d.kayit(koleksiyon, anahtar.current) ? null : onay();
+        const liste = ilk == null ? [] : [].concat(ilk);
+        for (let j = 0; j < liste.length; j++) {
+          const kayitAnahtari = j ? anahtar.current + '-' + j : anahtar.current;
+          if (d.kayit(koleksiyon, kayitAnahtari)) continue;
+          const hareket = liste[j];
           const sorun = S.dogrula(veri(), hareket);
           if (sorun) throw new Error(sorun);
           if (b.mod === 'demo') {
@@ -66,12 +72,12 @@
               if (hareket.elleEmir) NT.stokAkisi.elleKontrol(d,hareket);
               const hata = S.dogrula(veri(), hareket);
               if (hata) throw new Error(hata);
-              return [{ c: koleksiyon, k: anahtar.current, v: hareket }];
+              return [{ c: koleksiyon, k: kayitAnahtari, v: hareket }];
             });
           } else {
             const adetIslemi = (bos && hareket.ambalaj !== 'İsotank') || ['dolum','acilis_ibc','ibc_dolum'].includes(hareket.tip);
             const rpc = temizlik ? 'uretim_temizlik_kaydet' : adetIslemi ? 'uretim_ambalaj_adet_kaydet' : bos ? 'uretim_bos_ambalaj_kaydet' : 'uretim_stok_kaydet';
-            await d.rpc(rpc, { anahtar: anahtar.current, cihaz: b.cihaz, kaydeden: b.kullanici, hareket });
+            await d.rpc(rpc, { anahtar: kayitAnahtari, cihaz: b.cihaz, kaydeden: b.kullanici, hareket });
             await d.tara();
           }
         }
@@ -192,7 +198,11 @@
     const [adet, setAdet] = useState(emir ? String(emir.eksik) : '');
     const [ortak, setOrtak] = useState('');
     const [secilenAmbalaj, setAmbalaj] = useState(emir?.ambalaj || 'IBC');
-    const ambalaj = id.startsWith('IBC:') ? 'Varil' : secilenAmbalaj;
+    /* İş 077: isotanktan dolumda "Açık IBC tamamla" / "Açık varil tamamla". Aynı üründeki açık ambalajlar kart olarak çıkar;
+       aktarılan kg girilen her kart için ayrı bir açık ambalaj tamamlama hareketi yazılır. */
+    const tamamlaTur = { AcikIBC: 'IBC', AcikVaril: 'Varil' }[secilenAmbalaj] || '';
+    const ambalaj = id.startsWith('IBC:') ? 'Varil' : tamamlaTur || secilenAmbalaj;
+    const [tMiktar, setTMiktar] = useState({});
     const [konum, setKonum] = useState(S.konumlar[0]);
     const varilSerisi = useRef('VAR-' + S.kod(uid(7)) + '-001');
     const [elleSatirlar, setElleSatirlar] = useState(null);
@@ -202,6 +212,11 @@
     const [partiler, setPartiler] = useState('');
     const [tarih, setTarih] = useState(bugun());
     const k = s.kaynaklar.get(id);
+    const tamamlanabilir = !acilis && !emir && k?.tur === 'isotank';
+    const tamamla = tamamlanabilir && !!tamamlaTur;
+    const tamamlanacaklar = tamamla ? [...s.ibcler.values()].filter((i) => i.ambalaj === tamamlaTur && S.acikAmbalaj(i) && S.urunKod(i.urun) === S.urunKod(k.urun)) : [];
+    const tGram = (no) => S.gram(tMiktar[no]);
+    const tToplam = tamamlanacaklar.reduce((t, i) => t + tGram(i.no), 0);
     const [seciliBosKonum, setBosKonum] = useState(null);
     const boslar = [...s.bos.values()].filter((x) => x.ambalaj === ambalaj && x.adet > 0);
     const bosKonum = seciliBosKonum ?? boslar[0]?.konum ?? konum;
@@ -217,8 +232,14 @@
     }
     const elleDegis = (fn) => setElleSatirlar((onceki) => fn(onceki ?? seri));
     const degis = (i, alan) => (v) => elleDegis((l) => l.map((x, j) => j === i ? { ...x, [alan]: v } : x));
+    function tamamlamaHareketleri() {
+      const secilen = tamamlanacaklar.filter((i) => tGram(i.no) > 0);
+      if (!secilen.length) throw new Error('Tamamlanacak en az bir açık ambalaja aktarılan net kg girin.');
+      if (tToplam > k.gram) throw new Error('Toplam aktarılan miktar isotank bakiyesini aşıyor.');
+      return secilen.map((i) => ({ tip: 'ibc_tamamla', hedefIbc: i.no, kaynak: k.id, gram: tGram(i.no), tarih }));
+    }
     return html`<${KayitFormu} baslik=${acilis ? 'Dolu ambalaj açılışı' : 'Ambalaj dolumu'} kapat=${kapat}
-      onay=${() => ({ ...(emir?.elle ? {elleEmir:emir.id} : emir ? {emir:emir.satis} : {}), ...(acilis ? {bosStoktanDus:false} : {bosKonum}),
+      onay=${() => tamamla ? tamamlamaHareketleri() : ({ ...(emir?.elle ? {elleEmir:emir.id} : emir ? {emir:emir.satis} : {}), ...(acilis ? {bosStoktanDus:false} : {bosKonum}),
         ...(ibcKaynak ? { tip: 'ibc_dolum', kaynakIbc: ibcKaynak.no, ...(g >= ibcKaynak.gram ? { bosIbcKonum, bosIbcKirli: true } : {}) } : { tip: acilis ? 'acilis_ibc' : 'dolum', kaynak: id }),
         konum, ambalaj, tarih, siparis: emir && !emir.elle ? NT.stokAkisi.bag(emir.satis) : emir ? '' : S.kod(siparis), gram: g, ibcler: ibcler(),
         ...(acilis ? { urun: urun.trim(), partiler: [...new Set(partiler.split(',').map(S.batchKod).filter(Boolean))] } : {}) })}>
@@ -228,15 +249,19 @@
         <${Tarih} tarih=${tarih} degis=${setTarih} /></div>
       ${acilis && html`<${Metin} ad="Batch listesi" deger=${partiler} degis=${setPartiler} />`}
       ${k && html`<div class="us-bilgi"><b>${kg(k.gram)}</b> · ${batchlar(k.partiler.keys())}</div>`}
-      ${k && !acilis && ambalaj === 'IBC' && html`<${AcikIbcHatirlatma} aciklar=${urunAciklari(s, k.urun)} kaynak=${k.tur === 'isotank' ? k.id : ''} kapat=${kapat} />`}
+      ${k && !acilis && !tamamla && ambalaj === 'IBC' && html`<${AcikIbcHatirlatma} aciklar=${urunAciklari(s, k.urun)} kaynak=${k.tur === 'isotank' ? k.id : ''} kapat=${kapat} />`}
       ${ibcKaynak && html`<div class="us-bilgi"><b>${kg(ibcKaynak.gram)}</b> · ${ibcKaynak.urun} · ${batchlar(ibcKaynak.partiler)} · ${c('IBC’den yalnız varile dolum yapılır.')}</div>`}
-      ${!ibcKaynak && html`<${Sec} ad="Ambalaj" liste=${[['IBC', 'IBC'], ['Varil', 'Varil']]} deger=${ambalaj}
-        degis=${(v) => { setAmbalaj(v); setBosKonum(null); setIlk(S.sonrakiNo(s, v)); setElleSatirlar(null); }} />`}
-      <${Konum} deger=${konum} degis=${setKonum} />
+      ${!ibcKaynak && html`<${Sec} ad="Ambalaj" liste=${[['IBC', 'IBC'], ['Varil', 'Varil'], ...(tamamlanabilir ? [['AcikIBC', 'Açık IBC tamamla'], ['AcikVaril', 'Açık varil tamamla']] : [])]}
+        deger=${tamamlanabilir ? secilenAmbalaj : ambalaj}
+        degis=${(v) => { setAmbalaj(v); setBosKonum(null); setTMiktar({}); if (!v.startsWith('Acik')) setIlk(S.sonrakiNo(s, v)); setElleSatirlar(null); }} />`}
+      ${tamamla ? html`<${AcikTamamlamaKartlari} liste=${tamamlanacaklar} tur=${tamamlaTur} miktar=${tMiktar} degis=${(no, v) => setTMiktar((m) => ({ ...m, [no]: v }))} />
+        <b aria-live="polite">${tamamlanacaklar.filter((i) => tGram(i.no) > 0).length} ${c(tamamlaTur)} · ${kg(tToplam)} · ${c('Kaynakta kalacak')} ${kg(k.gram - tToplam)}</b>
+        ${tToplam > k.gram && html`<div class="uyari-kutu kritik" role="alert">${c('Toplam aktarılan miktar isotank bakiyesini aşıyor.')}</div>`}`
+      : html`<${Konum} deger=${konum} degis=${setKonum} />
       ${!acilis && html`<label class="us-alan">${c('Boş ambalajın alındığı konum')}
         <select class="girdi" value=${bosKonum} onChange=${(e) => setBosKonum(e.currentTarget.value)}>
-          ${boslar.length ? boslar.map((x) => html`<option value=${x.konum}>${c(x.konum || 'Konum belirtilmedi')} · ${x.adet}</option>`)
-            : html`<option value=${bosKonum}>${c('Boş ambalaj')} · 0</option>`}
+          ${boslar.length ? boslar.map((x) => html`<option value=${x.konum}>${c(x.konum || 'Konum belirtilmedi')} · ${m(x.ambalaj === 'Varil' ? '{0} boş varil' : '{0} boş IBC', x.adet)}</option>`)
+            : html`<option value=${bosKonum}>${c(ambalaj === 'Varil' ? 'Boş varil yok' : 'Boş IBC yok')}</option>`}
         </select></label>`}
       <div class="us-seri">
         <${Metin} ad=${ambalaj === 'IBC' ? 'İlk IBC numarası' : 'İlk varil numarası (isteğe bağlı)'} deger=${ilk} degis=${setIlk} />
@@ -255,8 +280,25 @@
         <b aria-live="polite">${satirlar.length} ${c(ambalaj)} · ${kg(g)} ${k && '· ' + c('Kaynakta kalacak') + ' ' + kg(k.gram - g)}${ibcKaynak && ' · ' + c('IBC’de kalacak') + ' ' + kg(Math.max(0, ibcKaynak.gram - g))}</b></div>
       ${ibcKaynak && g > 0 && g >= ibcKaynak.gram && html`<${Sec} ad="Boşalan IBC’nin konumu" liste=${S.konumlar.map((v) => [v, v])} deger=${bosIbcKonum} degis=${setBosIbcKonum} />
         <p class="soluk kucuk">${c('Boşalan IBC kirli boş ambalaj rafına düşer; yıkanınca “Yıkandı” ile temize alın.')}</p>`}
-      ${!emir && html`<${Metin} ad="Sipariş no (isteğe bağlı)" deger=${siparis} degis=${setSiparis} />`}
+      ${!emir && html`<${Metin} ad="Sipariş no (isteğe bağlı)" deger=${siparis} degis=${setSiparis} />`}`}
     <//>`;
+  }
+  /* Açık ambalaj kartları (İş 077, Numune'deki açık kaplar gibi): çizim, doluluk çubuğu, numara, kg, batch, konum ve aktarılacak kg.
+     "Sınıra tamamla" IBC'yi 960, varili 200 kg'a getiren miktarı yazar; üstüne doldurmak serbesttir. */
+  function AcikTamamlamaKartlari({ liste, tur, miktar, degis }) {
+    if (!liste.length) return html`<${BosDurum} ikon="kutu" baslik=${c(tur === 'Varil' ? 'Bu üründe açık varil yok' : 'Bu üründe açık IBC yok')} />`;
+    const sinir = S.acikSinir(tur);
+    return html`<div class="us-kaplar us-tamamla-kartlar">${liste.map((i) => {
+      const eklenen = S.gram(miktar[i.no]);
+      const yuzde = (g) => Math.min(100, Math.round(g / sinir * 100));
+      return html`<article key=${i.no} class=${'us-kap us-acik-ibc' + (eklenen > 0 ? ' us-secili' : '')}>
+        <div class="us-kap-bas"><${AmbalajCizimi} tur=${i.ambalaj} /><div><strong>${i.no}</strong><small>${i.urun} · ${c(i.konum || 'Konum belirtilmedi')}</small></div></div>
+        <div class="us-doluluk" role="img" aria-label=${m('{0} / {1}', kg(i.gram), kg(sinir))}><span style=${{ width: yuzde(i.gram) + '%' }}></span><i style=${{ width: Math.max(0, yuzde(i.gram + eklenen) - yuzde(i.gram)) + '%' }}></i></div>
+        <div><b>${kg(i.gram)}</b> <small>${batchlar(i.partiler || [])}</small></div>
+        <div class="us-iki"><${Metin} ad="Aktarılacak net kg" inputmode="decimal" deger=${miktar[i.no] || ''} degis=${(v) => degis(i.no, v)} />
+          <button type="button" class="d kucuk-d" onClick=${() => degis(i.no, String(Math.max(0, sinir - i.gram) / 1000))}>${c('Sınıra tamamla')}</button></div>
+        ${eklenen > 0 && html`<small>${c('Tamamlama sonrası')} · <b>${kg(i.gram + eklenen)}</b></small>`}
+      </article>`; })}</div>`;
   }
 
   function IbcIslemi({ tip, kapat }) {
@@ -369,7 +411,7 @@
     const [miktar, setMiktar] = useState(() => emir ? String(emir.gram / 1000) : hedef ? String(Math.max(0, S.acikIbcSiniri - hedef.gram) / 1000) : '');
     const [konum, setKonum] = useState('');
     const [tarih, setTarih] = useState(bugun);
-    const ayniUrun = (x) => S.kod(x.urun) === S.kod(hedef?.urun);
+    const ayniUrun = (x) => S.urunKod(x.urun) === S.urunKod(hedef?.urun);
     const tanklar = aktif(s).filter((k) => k.tur === 'isotank' && k.cins === 'urun' && ayniUrun(k));
     const aciklar = [...s.ibcler.values()].filter((i) => i.no !== hedefNo && S.acikIbc(i) && ayniUrun(i));
     const ibcNo = secim.startsWith('IBC:') ? secim.slice(4) : '';
@@ -392,13 +434,13 @@
         ...aciklar.map((i) => ['IBC:' + i.no, c('Açık IBC') + ' · ' + i.no + ' · ' + kg(i.gram) + ' · ' + batchlar(i.partiler), true])]} />`}
       <div class="us-iki"><${Metin} ad="Aktarılacak net kg" inputmode="decimal" deger=${miktar} degis=${setMiktar} /><${Tarih} tarih=${tarih} degis=${setTarih} /></div>
       ${k && g > 0 && html`<p class="us-bilgi">${c('Aktarım sonrası')} · ${k.no || k.yer}: <b>${g <= k.gram ? kg(k.gram - g) : '—'}</b> · ${hedefNo}: <b>${hedef ? kg(hedef.gram + g) : '—'}</b>
-        ${hedef && hedef.gram + g > S.acikIbcSiniri ? html` · <span class="soluk">${c('IBC 980 kg’ı geçer; dolu IBC sayılır.')}</span>` : ''}</p>`}
+        ${hedef && hedef.gram + g > S.acikIbcSiniri ? html` · <span class="soluk">${c('IBC 960 kg’ı geçer; dolu IBC sayılır.')}</span>` : ''}</p>`}
       ${ibcNo && k?.gram === g && html`<${Konum} ad="Boşalan IBC’nin konumu" yerSec deger=${konum} degis=${setKonum} />`}
       <p class="soluk kucuk">${c('Kaynağın batch’leri IBC’nin batch listesine eklenir; kartta “IBC dolum kaynakları” altında görünür.')}</p>
     <//>`;
   }
   /* Aynı üründe açık IBC'ler: dolum ve emir ekranları yeni IBC doldurmadan önce bunları gösterir (İş 076). */
-  const urunAciklari = (s, urun) => [...s.ibcler.values()].filter((i) => S.acikIbc(i) && S.kod(i.urun) === S.kod(urun));
+  const urunAciklari = (s, urun) => [...s.ibcler.values()].filter((i) => S.acikIbc(i) && S.urunKod(i.urun) === S.urunKod(urun));
   function AcikIbcHatirlatma({ aciklar, kaynak, kapat, dugmeli = true }) {
     if (!aciklar.length) return null;
     return html`<div class="uyari-kutu us-acik-hatirlatma" role="note"><${Ikon} ad="uyari" /><div>
@@ -410,9 +452,9 @@
   }
 
   function AmbalajKartlari({ liste, kapat }) {
-    return html`<div class="us-kaplar">${liste.map((i) => html`<article key=${i.no} class=${'us-kap' + (S.acikIbc(i) ? ' us-acik-ibc' : '')}>
+    return html`<div class="us-kaplar">${liste.map((i) => html`<article key=${i.no} class=${'us-kap' + (S.acikAmbalaj(i) ? ' us-acik-ibc' : '')}>
       <div class="us-kap-bas"><${AmbalajCizimi} tur=${i.ambalaj} /><div><strong>${i.no}</strong><small>${i.urun} · ${c(i.konum || 'Konum belirtilmedi')}</small></div></div>
-      <div><b>${kg(i.gram)}</b> <span class=${'rozet ' + (S.acikIbc(i) || i.durum === 'ayrildi' ? 'kritik' : i.durum === 'sevk' ? 'bilgi' : 'iyi')}>${c(S.acikIbc(i) ? 'Açık IBC' : durumlar[i.durum])}</span></div>
+      <div><b>${kg(i.gram)}</b> <span class=${'rozet ' + (S.acikAmbalaj(i) || i.durum === 'ayrildi' ? 'kritik' : i.durum === 'sevk' ? 'bilgi' : 'iyi')}>${c(S.acikIbc(i) ? 'Açık IBC' : S.acikAmbalaj(i) ? 'Açık varil' : durumlar[i.durum])}</span></div>
       <small>${i.kaynakTur === 'acilis' ? c('Açılış stoku') : kaynakAdi({tur:i.kaynakTur, yer:i.kaynak})}</small>
       <div class="us-batch">${i.partiler.map((p) => html`<span class="rozet bilgi">${S.batchGoster(p)}</span>`)}</div>
       ${i.girisler?.length > 1 && html`<div class="us-ibc-kaynaklar">
@@ -501,14 +543,14 @@
       ${dugme('Stok girişi','arti',() => girisAc(),true)}</div></div>
       <div class="us-raf-izgara"><${Raf} s=${s} konum=${konum} bos /><${Raf} s=${s} konum=${konum} /></div>
       ${aciklar.length > 0 && html`<${K.Kart} baslik=${c('Açık IBC’ler')} sag=${html`<a class="d" href="#/emirler">${c('Dolum iş emirleri')}</a>`}>
-        <p class="soluk us-kart-not">${c('980 kg altındaki serbest IBC’ler. Tamamla ile aynı üründen isotank veya başka açık IBC’den doldurun, Varile doldur ile boşaltın ya da Satış’ta siparişe olduğu gibi ayırın.')}</p>
+        <p class="soluk us-kart-not">${c('960 kg altındaki serbest IBC’ler. Tamamla ile aynı üründen isotank veya başka açık IBC’den doldurun, Varile doldur ile boşaltın ya da Satış’ta siparişe olduğu gibi ayırın.')}</p>
         <${AmbalajKartlari} liste=${aciklar} /><//>`}
       <${K.Kart} baslik=${c('Malzeme bakiyeleri')}><div class="us-malzemeler">${Object.entries(S.cinsler).map(([id,ad]) => {
         const g = S.toplam(aktif(s).filter((k) => k.cins === id && uygun(k))) + (id === 'urun' ? S.toplam([...s.ibcler.values()].filter((i) => i.durum !== 'sevk' && uygun(i))) : 0);
         return html`<div><small>${c(ad)}</small><b>${kg(g)}</b></div>`;
       })}</div><//>
       <${K.Kart} baslik=${c('Son hareketler')} sag=${html`<a class="d" href="#/hareketler">${c('Tümü')}</a>`}>
-        <${HareketAkisi} hareketler=${s.hareketler.slice(-4)} kaynaklar=${s.kaynaklar} /><//>`;
+        <${HareketAkisi} hareketler=${s.hareketler.slice(-4)} kaynaklar=${s.kaynaklar} s=${s} /><//>`;
   }
   function Stok() {
     const s = veri();
@@ -545,7 +587,20 @@
       <${K.Kart}>${l.length ? html`<${AmbalajKartlari} liste=${l} />`
         : html`<${BosDurum} ikon="kutu" baslik=${c('Bu görünümde dolu ambalaj yok')} />`}<//>`;
   }
-  function HareketAkisi({ hareketler, kaynaklar }) {
+  /* Geri al (İş 077): kişi son 7 günde kendi girdiği işlemi, yetkili herkesinkini geri alabilir; sonrasında aynı kaynak
+     veya ambalajla işlem yapılmışsa önce o geri alınır. Sunucu (uretim-geri-al.sql) aynı kuralları uygular. */
+  const geriAlabilir = (s, h) => S.geriAlinabilirTurler.includes(h.tip) && !S.geriAlSorunu(s, h.id)
+    && (K.yetkili() || (h._olusturan === b.kullanici && Date.now() - h._olusturma < 7 * 864e5));
+  function GeriAl({ h, kapat }) {
+    const [neden, setNeden] = useState('');
+    return html`<${KayitFormu} baslik="İşlemi geri al" kapat=${kapat}
+      onay=${() => ({ tip: 'geri_al', olay: h.id, tarih: bugun(), neden: neden.trim().slice(0, 200), numaralar: [] })}>
+      <div class="us-bilgi"><b>${c(turlar[h.tip])}</b> · ${tarihYaz(h.tarih)} · ${h._olusturan || ''}${h.gram ? ' · ' + kg(h.gram) : ''}</div>
+      <p>${c('İşlem silinmez, “geri alındı” diye işaretlenir. Stok bu işlemden önceki haline döner. Doğru girişi sonra yeniden yapın.')}</p>
+      <${Metin} ad="Gerekçe (isteğe bağlı)" deger=${neden} degis=${setNeden} placeholder="Örn: Yanlış kaynak seçildi" />
+    <//>`;
+  }
+  function HareketAkisi({ hareketler, kaynaklar, s }) {
     function numaraListesi(numaralar) {
       if (numaralar.length <= 3) return numaralar.join(', ');
       return html`<details><summary>${NT.dil.m('{0} ambalaj', numaralar.length)} · ${numaralar[0]} …</summary>${numaralar.join(', ')}</details>`;
@@ -565,9 +620,10 @@
       if (h.tip === 'tuketim' || h.tip === 'aktar') return [kaynaklar.get(h.kaynak)?.yer, h.parti || h.yer].filter(Boolean).join(' → ');
       return html`${siparisAdi(h.siparis)} ${numaraListesi(h.numaralar || [])}`;
     }
-    return hareketler.length ? html`<ol class="us-akis">${[...hareketler].reverse().map((h) => html`<li key=${h.id}>
+    return hareketler.length ? html`<ol class="us-akis">${[...hareketler].reverse().map((h) => html`<li key=${h.id} class=${s?.geriAlinan?.has(h.id) ? 'us-geri-alindi' : ''}>
       <div><b>${c(h.acilis ? 'Açılış stoku' : turlar[h.tip])}</b><small>${tarihYaz(h.tarih)} · ${h._olusturan || h._degistiren}</small></div>
-      <div class="us-akis-detay">${ayrinti(h)}</div>${h.tip === 'sayim' ? (h.gram !== h.onceki ? html`<strong>${(h.gram > h.onceki ? '+' : '−') + kg(Math.abs(h.gram - h.onceki))}</strong>` : null) : h.gram ? html`<strong>${kg(h.gram)}</strong>` : null}</li>`)}</ol>`
+      <div class="us-akis-detay">${ayrinti(h)}${s?.geriAlinan?.has(h.id) && html`<small class="us-geri-alindi-not">${c('Geri alındı')} · ${s.geriAlinan.get(h.id)._olusturan || ''} · ${tarihYaz(s.geriAlinan.get(h.id).tarih)}${s.geriAlinan.get(h.id).neden ? ' · ' + s.geriAlinan.get(h.id).neden : ''}</small>`}
+        ${s && geriAlabilir(s, h) && html`<button type="button" class="d kucuk-d us-geri-al" onClick=${() => formAc(GeriAl, { h })}><${Ikon} ad="geri" />${c('Geri al')}</button>`}</div>${h.tip === 'sayim' ? (h.gram !== h.onceki ? html`<strong>${(h.gram > h.onceki ? '+' : '−') + kg(Math.abs(h.gram - h.onceki))}</strong>` : null) : h.gram ? html`<strong>${kg(h.gram)}</strong>` : null}</li>`)}</ol>`
       : html`<${BosDurum} ikon="liste" baslik=${c('Stok hareketi yok')} />`;
   }
   /* İş emirleri merkezinden (Personel › Yönetim, İş 076) gelinirse form adresle açılır; adres temizlenir ki yenileyince tekrar açılmasın. */
@@ -591,7 +647,7 @@
     await d.tara();
   }
   /* Yeni dolum emri. İki tür (İş 076): ambalaj dolumu (isotanktan IBC/varil, IBC'den varil) ve açık IBC tamamlama
-     (980 kg altındaki serbest IBC'yi aynı üründen isotank veya başka açık IBC ile doldurma). */
+     (960 kg altındaki serbest IBC'yi aynı üründen isotank veya başka açık IBC ile doldurma). */
   function EmirFormu({ kapat, tur: ilkTur = 'dolum', hedef: ilkHedef = '', donus = false }) {
     const s = veri();
     const tanklar = aktif(s).filter((k) => k.cins === 'urun' && k.tur === 'isotank');
@@ -603,7 +659,7 @@
     const [kaynak, setKaynak] = useState(tanklar[0]?.id || (ibcKaynaklari[0] ? 'IBC:' + ibcKaynaklari[0].no : ''));
     const [hedefNo, setHedefNo] = useState(ilkHedef || hedefler[0]?.no || '');
     const hedef = s.ibcler.get(hedefNo);
-    const ayniUrun = (x) => hedef && S.kod(x.urun) === S.kod(hedef.urun);
+    const ayniUrun = (x) => hedef && S.urunKod(x.urun) === S.urunKod(hedef.urun);
     const tamamlamaKaynaklari = [...tanklar.filter(ayniUrun).map((x) => [x.id, `${x.yer} · ${kg(x.gram)} · ${batchlar(x.partiler.keys())}`, true]),
       ...tumAciklar.filter((i) => i.no !== hedefNo && ayniUrun(i)).map((i) => ['IBC:' + i.no, `${c('Açık IBC')} · ${i.no} · ${kg(i.gram)} · ${batchlar(i.partiler)}`, true])];
     const [tKaynak, setTKaynak] = useState('');
@@ -667,7 +723,7 @@
           <${Sec} ad="Aktarım kaynağı" deger=${tamamlamaKaynagi} degis=${setTKaynak} liste=${tamamlamaKaynaklari.length ? tamamlamaKaynaklari : [['', 'Aynı üründen kaynak yok']]} />
           <div class="us-iki"><${Metin} ad="Aktarılacak net kg" inputmode="decimal" deger=${miktar} placeholder=${hedef ? String(oneri / 1000) : ''} degis=${setMiktar} />
             <${Tarih} tarih=${tarih} degis=${setTarih} /></div>
-          ${hedef && html`<p class="soluk kucuk">${m('Boş bırakılırsa {0} kg yazılır ve IBC 980 kg’a tamamlanır. Personel fiilen aktarılan miktarı girer.', kgDegeri(oneri))}</p>`}
+          ${hedef && html`<p class="soluk kucuk">${m('Boş bırakılırsa {0} kg yazılır ve IBC 960 kg’a tamamlanır. Personel fiilen aktarılan miktarı girer.', kgDegeri(oneri))}</p>`}
           <${Metin} ad="Açıklama (isteğe bağlı)" deger=${not} degis=${setNot} />`
         : html`
           <${Sec} ad="Dolum kaynağı" liste=${[['', 'Seçin'], ...tanklar.map((x) => [x.id, `${kaynakAdi(x)} · ${x.urun} · ${kg(x.gram)}`, true]),
@@ -747,7 +803,7 @@
     return html`<${K.Selam} bant baslik=${c('Dolum iş emirleri')} sag=${emirVer && dugme('Yeni dolum emri', 'arti', () => K.ac(EmirFormu, {}), true)}>
         ${c('Emri açın, işi yapın, kaydedin. Kaydedilen emir listeden düşer ve stok kendiliğinden güncellenir.')}<//>
       ${emirVer && sahipsizAciklar.length > 0 && html`<div class="uyari-kutu us-acik-hatirlatma" role="note"><${Ikon} ad="bilgi" /><div>
-        <b>${m('Emir verilmemiş {0} açık IBC var.', sahipsizAciklar.length)}</b> <span>${c('980 kg altındaki serbest IBC’ler. Tamamlatmak için emir verin ya da siparişe olduğu gibi ayırın.')}</span>
+        <b>${m('Emir verilmemiş {0} açık IBC var.', sahipsizAciklar.length)}</b> <span>${c('960 kg altındaki serbest IBC’ler. Tamamlatmak için emir verin ya da siparişe olduğu gibi ayırın.')}</span>
         <div class="us-acik-liste">${sahipsizAciklar.map((i) => html`<span class="us-acik-satir" key=${i.no}><b>${i.no}</b> · ${i.urun} · ${kg(i.gram)}
           <button type="button" class="d kucuk-d" onClick=${() => K.ac(EmirFormu, { tur: 'tamamla', hedef: i.no })}>${c('Tamamlama emri ver')}</button></span>`)}</div></div></div>`}
       <${K.Kart}>
@@ -756,7 +812,7 @@
   }
   function Hareketler() {
     const s = veri();
-    return html`<${K.Selam} baslik=${c('Stok hareketleri')} /><${K.Kart}><${HareketAkisi} hareketler=${s.hareketler} kaynaklar=${s.kaynaklar} /><//>`;
+    return html`<${K.Selam} baslik=${c('Stok hareketleri')} /><${K.Kart}><${HareketAkisi} hareketler=${s.tumHareketler.filter((h) => h.tip !== 'geri_al')} kaynaklar=${s.kaynaklar} s=${s} /><//>`;
   }
 
   const bulutlu = (Sayfa) => () => {

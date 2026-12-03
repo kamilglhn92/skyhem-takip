@@ -19,8 +19,23 @@
   const batchGoster = (p) => String(p ?? '').replace(/^BATCH #/, 'Batch #');
   const ayniListe = (a, b) => JSON.stringify([...a].map(kod).sort()) === JSON.stringify([...b].map(kod).sort());
   const toplam = (liste) => liste.reduce((t, x) => t + x.gram, 0);
-  const acikIbcSiniri = 980000;
-  const acikIbc = (i) => i?.ambalaj === 'IBC' && i.durum === 'serbest' && i.gram > 0 && i.gram < acikIbcSiniri;
+  /* Açık ambalaj sınırları (sekreter kararı, 2026-12-03): IBC 960 kg, varil 200 kg altı açıktır. Üstüne doldurmak serbesttir. */
+  const acikSinirlar = { IBC: 960000, Varil: 200000 };
+  const acikIbcSiniri = acikSinirlar.IBC;
+  const acikSinir = (ambalaj) => acikSinirlar[ambalaj || 'IBC'] || 0;
+  const acikAmbalaj = (i) => !!i && i.durum === 'serbest' && i.gram > 0 && i.gram < acikSinir(i.ambalaj);
+  const acikIbc = (i) => i?.ambalaj === 'IBC' && acikAmbalaj(i);
+  /* Ürün adı eşleşmesi boşluğa duyarsızdır: "Ecosky3103" ile "Ecosky 3103" aynı üründür (İş 077). */
+  const urunKod = (v) => kod(v).replace(/\s+/g, '');
+  /* Geri al (İş 077): kayıt silinmez, "geri_al" hareketi hedef hareketi hesaptan çıkarır. Sunucu aynı kuralları uygular. */
+  const geriAlinabilirTurler = ['giris', 'dolum', 'acilis_ibc', 'ibc_tamamla', 'ibc_dolum', 'sayim'];
+  function olayAnahtarlari(h) {
+    const l = [];
+    if (h.kaynak) l.push('K:' + h.kaynak);
+    if (h.tip === 'aktar' && h.hedef) l.push('K:' + h.hedef);
+    for (const no of [h.kaynakIbc, h.hedefIbc, ...(h.ibcler || []).map((i) => i.no), ...(h.numaralar || [])]) if (no) l.push('IBC:' + kod(no));
+    return l;
+  }
   const pozitif = (v) => Number.isSafeInteger(v) && v > 0 && v <= 1000000000;
   function gram(v) {
     const s = String(v ?? '').trim().replace(',', '.');
@@ -78,7 +93,10 @@
       x.notlar = x.notlar.filter((n) => n.adet > 0);
       if (x.adet <= 0) kirli.delete(x.id);
     }
-    const hareketler = [...depo.kayitlar('stok'), ...depo.kayitlar('bosAmbalaj'), ...depo.kayitlar('bosTemizlik')].sort((a, b) => a._olusturma - b._olusturma);
+    const tumHareketler = [...depo.kayitlar('stok'), ...depo.kayitlar('bosAmbalaj'), ...depo.kayitlar('bosTemizlik')].sort((a, b) => a._olusturma - b._olusturma);
+    const geriAlinan = new Map();
+    for (const h of tumHareketler) if (h.tip === 'geri_al' && h.olay) geriAlinan.set(h.olay, h);
+    const hareketler = tumHareketler.filter((h) => h.tip !== 'geri_al' && !geriAlinan.has(h.id));
     function giris(h, id, yer, tur) {
       let k = kaynaklar.get(id);
       if (!k?.gram) {
@@ -208,10 +226,27 @@
       bos.delete(id);
       kirli.set(id, { id, no: t.no, ambalaj: 'İsotank', konum: t.konum, adet: 1, notlar });
     }
-    return { kaynaklar, ibcler, hareketler, bos, kirli };
+    return { kaynaklar, ibcler, hareketler, tumHareketler, geriAlinan, bos, kirli };
+  }
+
+  /* Geri alınamıyorsa nedeni, alınabiliyorsa boş metin. Yetki (kendi kaydı, 7 gün; yetkili hepsi) ekranda ve sunucuda denetlenir. */
+  function geriAlSorunu(s, olayId) {
+    const tum = s.tumHareketler || [];
+    const i = tum.findIndex((h) => h.id === olayId);
+    const o = tum[i];
+    if (!o || o.tip === 'geri_al') return 'Geri alınacak işlem bulunamadı.';
+    if (s.geriAlinan?.has(o.id)) return 'Bu işlem zaten geri alındı.';
+    if (!geriAlinabilirTurler.includes(o.tip)) return 'Bu işlem türü geri alınamaz.';
+    if (o.emir || o.siparis) return 'Siparişe bağlı dolum geri alınamaz; Satış Takip’ten düzeltin.';
+    if (o.tip === 'sayim' && o.oncekiPartiler) return 'Batch düzeltmesi içeren sayım geri alınamaz; yeni bir sayım düzeltmesi girin.';
+    const anahtarlar = new Set(olayAnahtarlari(o));
+    const sonraki = tum.slice(i + 1).find((h) => h.tip !== 'geri_al' && !s.geriAlinan?.has(h.id) && olayAnahtarlari(h).some((a) => anahtarlar.has(a)));
+    if (sonraki) return 'Bu işlemden sonra aynı kaynak veya ambalajla başka işlem yapılmış. Önce sonraki işlemi geri alın.';
+    return '';
   }
 
   function dogrula(s, h) {
+    if (h.tip === 'geri_al') return geriAlSorunu(s, h.olay);
     const k = s.kaynaklar.get(h.kaynak);
     if (!/^\d{4}-\d\d-\d\d$/.test(h.tarih)) return 'Fiili tarihi girin.';
     if (h.tip === 'bos_giris') {
@@ -277,8 +312,8 @@
           (h.kaynakIbc ? !acikIbc(ibc) || h.kaynak : k.tur !== 'isotank' || k.cins !== 'urun')) {
         return 'Açık IBC’yi veya kaynak bakiyesini kontrol edin.';
       }
-      if (h.tip === 'ibc_tamamla' && (!acikIbc(hedef) || hedef === kaynak || kod(hedef.urun) !== kod(kaynak.urun)
-          || !pozitif(hedef.gram + h.gram))) return 'Aynı üründeki açık IBC’yi ve aktarılan net kg değerini kontrol edin.';
+      if (h.tip === 'ibc_tamamla' && (!acikAmbalaj(hedef) || hedef === kaynak || urunKod(hedef.urun) !== urunKod(kaynak.urun)
+          || !pozitif(hedef.gram + h.gram))) return 'Aynı üründeki açık ambalajı ve aktarılan net kg değerini kontrol edin.';
       if (h.tip === 'ibc_numune' && !ibc) return 'Numune için açık bir IBC seçin.';
       if (ibc && h.gram === ibc.gram && !konumlar.includes(h.bosIbcKonum)) return 'Boşalan IBC’nin konumunu seçin.';
     }
@@ -334,5 +369,5 @@
   }
   /* Dolu stokta (sevk edilmemiş) olan numaralar; aynı numarayla yeniden dolum yapılamaz. */
   const kullanimda = (s, nolar) => nolar.filter((no) => { const i = s.ibcler.get(kod(no)); return i && i.durum !== 'sevk'; });
-  NT.uretimStoku = { konumlar, cinsler, urunler, kod, batchKod, batchGoster, ayniListe, tankId, uretimId, gram, seri, toplam, hesapla, dogrula, sonrakiNo, kullanimda, acikIbcSiniri, acikIbc };
+  NT.uretimStoku = { konumlar, cinsler, urunler, kod, batchKod, batchGoster, ayniListe, tankId, uretimId, gram, seri, toplam, hesapla, dogrula, sonrakiNo, kullanimda, acikIbcSiniri, acikIbc, acikSinirlar, acikSinir, acikAmbalaj, urunKod, geriAlSorunu, geriAlinabilirTurler };
 })(typeof window !== 'undefined' ? window : globalThis);

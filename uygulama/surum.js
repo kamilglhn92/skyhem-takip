@@ -1,5 +1,5 @@
 window.NT_SURUM = {
-  "surum": 29,
+  "surum": 30,
   "sayfalar": {
     "portal": {
       "baslik": "SKYHEM Takip",

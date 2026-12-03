@@ -122,7 +122,9 @@
   function DolumSihirbazi({ kapat, emir }) {
     const d = depo();
     const U = NT.uretimStoku;
-    const [f, setF] = useState({ ...emir, tarih: bugun(), hazirlayan: b.kullanici, dolduranlar: [],
+    // Sorumlu: emri üstlenen kişi (İş 077). Emri başkası tamamlıyorsa o kişi yardımcı olarak eklenmiş başlar.
+    const sorumlu = emir.ustlenen || b.kullanici;
+    const [f, setF] = useState({ ...emir, tarih: bugun(), hazirlayan: b.kullanici, dolduranlar: sorumlu === b.kullanici ? [] : [b.kullanici],
       kaynakTur: '', kaynakNo: '', notlar: '', kaynakKap: null, kaynakElle: false, acikAciklama: '', gorseller: [], adetAciklama: '' });
     const adetFarkli = sayi(f.adet) !== emir.adet;
     const fotoZorunlu = gorselGerekli(d, [emir.id]);
@@ -204,8 +206,8 @@
         },
       },
       {
-        soru: 'Dolumu kimler yaptı?', ipucu: 'Dolumu yapan herkese dokunun; birden fazla kişi seçilebilir.', gecerli: () => f.dolduranlar.length > 0,
-        icerik: () => html`<${NT.ui.DolduranSecimi} secili=${f.dolduranlar} degis=${(v) => s('dolduranlar', v)} />`,
+        soru: 'Dolumu kimler yaptı?', ipucu: 'Sorumlu, emri üstlenen kişidir. Yardım eden varsa dokunarak ekleyin.', gecerli: () => !!sorumlu,
+        icerik: () => html`<${NT.ui.YardimciSecimi} sorumlu=${sorumlu} secili=${f.dolduranlar} degis=${(v) => s('dolduranlar', v)} />`,
       },
       {
         soru: 'Kontrol edip kaydedin', gecerli: () => !!f.tarih && (!fotoZorunlu || f.gorseller.length > 0) && Number.isSafeInteger(f.adet) && f.adet > 0 && (!adetFarkli || !!f.adetAciklama.trim()) && (!acikIbc || ibcGecerli),
@@ -231,7 +233,7 @@
         kaynakTur: f.kaynakTur, kaynakNo: f.kaynakNo.trim(), notlar: f.notlar.trim(), ekler: [],
         ...(acikIbc ? { stokIbc: { no: ibc.no, gram: ibcGram, partiler: ibc.partiler, bosKonum: ibcKonum } } : {}),
         ...(kaynakKap ? { kaynakKap: { urun: kaynakKap.urun, parti: kaynakKap.parti || '', ambalaj: kaynakKap.ambalaj }, alinanLitre, acikAciklama: f.acikAciklama.trim() } : {}) };
-      await H.emirYaz(d, emir.id, 'tamamla', { dolum: v, yapanlar: f.dolduranlar, bosStokOnayi: f.adet > bos, gorseller: f.gorseller });
+      await H.emirYaz(d, emir.id, 'tamamla', { dolum: v, yapanlar: NT.ui.yapanlarListesi(sorumlu, f.dolduranlar), bosStokOnayi: f.adet > bos, gorseller: f.gorseller });
       bildir(NT.dil.m('{0} rafa eklendi.', `${f.adet} × ${kalemYazi(f)}`));
     }
     return html`<${Sihirbaz} baslik=${`${emir.no} · ${emir.adet} × ${kalemYazi(emir)}`} adimlar=${adimlar} kapat=${kapat} kaydet=${kaydet} kaydetYazi=${cevir("Dolumu tamamla", "Complete filling")} />`;
@@ -691,11 +693,13 @@
   /* Hazırlama satırları birlikte tamamlanır. Emrin son açık işiyse fotoğraf zorunludur. */
   function HazirlamaTamamla({ ids, kapat }) {
     const d = depo();
-    const [yapanlar, setYapanlar] = useState([]);
+    const satirlar = ids.map((x) => d.kayit('isemri', x)).filter(Boolean);
+    const sorumlu = satirlar[0]?.ustlenen || b.kullanici;
+    const [yardimcilar, setYardimcilar] = useState(sorumlu === b.kullanici ? [] : [b.kullanici]);
+    const yapanlar = NT.ui.yapanlarListesi(sorumlu, yardimcilar);
     const [gorseller, setGorseller] = useState([]);
     const [bekliyor, setBekliyor] = useState(false);
     const fotoZorunlu = gorselGerekli(d, ids);
-    const satirlar = ids.map((x) => d.kayit('isemri', x)).filter(Boolean);
     return html`<${NT.ui.Modal} dar baslik=${cevir('Hazırlamayı kimler yaptı?', 'Who prepared the samples?')} kapat=${kapat}
       alt=${html`<button class="d ana-d" disabled=${!yapanlar.length || (fotoZorunlu && !gorseller.length) || bekliyor} onClick=${async () => {
         setBekliyor(true);
@@ -704,7 +708,7 @@
       }}>${cevir('Hazırlamayı tamamla', 'Complete preparation')}</button>`}>
       <div class="modal-ic">
         <ul class="tz-emir-liste">${satirlar.map((x) => html`<li><b>${x.adet} ×</b> ${kalemYazi(x)}</li>`)}</ul>
-        <${NT.ui.DolduranSecimi} secili=${yapanlar} degis=${setYapanlar} />
+        <${NT.ui.YardimciSecimi} sorumlu=${sorumlu} secili=${yardimcilar} degis=${setYardimcilar} />
         <div style="margin-top:16px"><${EmirFotografi} ekler=${gorseller} degis=${setGorseller} zorunlu=${fotoZorunlu} /></div>
       </div>
     <//>`;
@@ -768,7 +772,7 @@
         ${!acik.length && html`<span class="rozet">${emirDurumu}</span><br />`}
         ${cevir('Açan', 'Opened by')} · ${e._olusturan}
         ${ustlenen.length > 0 && html`<br />${cevir('Üstlenen', 'Claimed by')} · ${ustlenen.join(', ')}`}
-        ${yapanlar.length > 0 && html`<br />${cevir('İşi yapanlar', 'Completed by')} · ${yapanlar.join(', ')}`}
+        ${yapanlar.length > 0 && html`<br />${cevir('Sorumlu')} · ${yapanlar[0]}${yapanlar.length > 1 ? ' · ' + cevir('Yardımcılar') + ' · ' + yapanlar.slice(1).join(', ') : ''}`}
         ${!personelSunumu && e.firma && html`<br />${cevir('Firma')} · ${e.firma}`}
         ${!personelSunumu && e.notlar && html`<br />${e.notlar}`}
       </p>

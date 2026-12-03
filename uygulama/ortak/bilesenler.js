@@ -480,9 +480,12 @@
       return () => { window.removeEventListener('pointermove', izle); cancelAnimationFrame(kare); el.style.removeProperty('--gx'); el.style.removeProperty('--gy'); };
     }, [durgun]);
     /* Birkaç saniyede bir, art arda aynısı gelmeyecek biçimde rastgele bir hareket. İlk hareket selamdır.
-       Pencere açıkken, "Hareketi durdur" seçiliyken, sekme arka plandayken ve sistemde hareket azaltma açıkken oynamaz. */
+       Pencere açıkken, "Hareketi durdur" seçiliyken, sekme arka plandayken ve sistemde hareket azaltma açıkken oynamaz.
+       Dokunmatik ekranlarda hiç oynamaz: telefon tarayıcıları 3B hareketi bütün sayfayı yeniden çizerek gösteriyor,
+       ekran 6–12 sn'de bir titriyordu (İş 077). */
     useEffect(() => {
-      if (durgun || acik) { setOyun((o) => (o.ad ? { ...o, ad: '' } : o)); return undefined; }
+      const dokunmatik = window.matchMedia?.('(hover: none)')?.matches;
+      if (durgun || acik || dokunmatik) { setOyun((o) => (o.ad ? { ...o, ad: '' } : o)); return undefined; }
       const azHareket = window.matchMedia?.('(prefers-reduced-motion: reduce)');
       let plan;
       let bitis;

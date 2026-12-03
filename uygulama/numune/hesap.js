@@ -469,7 +469,8 @@
       if (islem !== 'tamamla' || e.durum !== 'ustlenildi') {
         hata('İş emrinin durumu değişti. Kartı kontrol edin.', 'The work order status changed. Check the card.');
       }
-      const yapanlar = [...new Set((veri.yapanlar || []).map((a) => a.trim()).filter(Boolean))];
+      // Emri üstlenen kişi her zaman ilk sıradadır (sorumlu, İş 077); diğerleri yardımcıdır.
+      const yapanlar = [...new Set([e.ustlenen, ...(veri.yapanlar || [])].map((a) => String(a ?? '').trim()).filter(Boolean))];
       if (!yapanlar.length) hata('İşi yapan en az bir kişiyi seçin.', 'Select at least one person who did the work.');
       const sevk = e.sevkId ? d.kayit('sevk', e.sevkId) : null;
       if (e.sevkId && (!sevk || sevk._silindi || !sevkEtkili(sevk) || sevk.durum === 'Gönderildi')) {

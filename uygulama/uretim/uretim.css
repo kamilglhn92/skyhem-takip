@@ -379,3 +379,13 @@ td.disari .ur-girdi, td.gecersiz .ur-girdi { border-color: var(--yok); backgroun
 @media (max-width:520px) {
   .us-turler { grid-template-columns:1fr; }
 }
+/* İş 077: açık ambalaj tamamlama kartları ve geri al */
+.us-tamamla-kartlar .us-kap { gap:10px; }
+.us-tamamla-kartlar .us-secili { border-color:var(--ana); box-shadow:0 0 0 1px var(--ana) inset; }
+.us-tamamla-kartlar .us-iki { align-items:end; }
+.us-doluluk { display:flex; height:8px; border-radius:99px; background:var(--yuzey2); border:1px solid var(--cizgi); overflow:hidden; }
+.us-doluluk span { background:var(--kritik); }
+.us-doluluk i { background:var(--ana); }
+.us-akis li.us-geri-alindi > div:first-child b, .us-akis li.us-geri-alindi > strong { text-decoration:line-through; color:var(--ikincil); }
+.us-geri-alindi-not { display:block; margin-top:4px; color:var(--kritik) !important; font-weight:600; }
+.us-geri-al { margin-top:6px; display:flex; width:max-content; }

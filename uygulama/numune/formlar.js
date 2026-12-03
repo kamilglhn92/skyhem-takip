@@ -113,13 +113,13 @@
   }
 
   /* Dolumu yapanlar: çoklu seçim (dokununca seçilir / bırakılır); listede olmayan kişi "Başka kişi" ile eklenir. */
-  function DolduranSecimi({ secili: ham, degis }) {
+  function DolduranSecimi({ secili: ham, degis, haric = '' }) {
     const [yeni, setYeni] = useState('');
     // Farklı yazımlar tek ada iner (NT.ui.kisiAdi); giriş yapan kişi ve elle eklenen/önceki adlar listede durur.
     const n = NT.ui.kisiAdi;
     const tekle = (l) => l.map(n).filter(Boolean).filter((a, i, t) => t.findIndex((x) => x.toLocaleLowerCase('tr') === a.toLocaleLowerCase('tr')) === i);
     const secili = tekle(ham);
-    const liste = tekle([...H.dolumKisileri(depo()), kullanici(), ...secili]);
+    const liste = tekle([...H.dolumKisileri(depo()), kullanici(), ...secili]).filter((a) => a.toLocaleLowerCase('tr') !== haric.toLocaleLowerCase('tr'));
     const sec = (a) => degis(secili.includes(a) ? secili.filter((x) => x !== a) : [...secili, a]);
     const ekle = () => { const a = n(yeni); if (a && !secili.some((x) => x.toLocaleLowerCase('tr') === a.toLocaleLowerCase('tr'))) degis([...secili, a]); setYeni(''); };
     return html`<div class="secenekler">${liste.map((a) => html`<button type="button" class=${'secenek' + (secili.includes(a) ? ' secili' : '')} aria-pressed=${secili.includes(a)} onClick=${() => sec(a)}>${secili.includes(a) && html`<${Ikon} ad="tik" boyut=${12} /> `}${a}</button>`)}</div>
@@ -129,6 +129,18 @@
       </div>`;
   }
   NT.ui.DolduranSecimi = DolduranSecimi;
+  /* İş emri tamamlama (İş 077, sekreter kararı 2026-12-03): emri üstlenen kişi "Sorumlu" olarak kilitlidir, kaldırılamaz;
+     yanına istediği kadar yardımcı seçilir. secili ve degis yalnız yardımcı listesidir; kayda [sorumlu, ...yardımcılar] yazılır. */
+  function YardimciSecimi({ sorumlu, secili, degis }) {
+    const n = NT.ui.kisiAdi;
+    const ayni = (a) => n(a).toLocaleLowerCase('tr') === n(sorumlu).toLocaleLowerCase('tr');
+    return html`<div class="secenekler"><span class="secenek secili sabit" aria-disabled="true" title=${cevir('Emri üstlenen kişi; değiştirilemez.')}><${Ikon} ad="kisi" boyut=${12} /> ${cevir('Sorumlu')} · ${n(sorumlu)}</span></div>
+      <p class="ipucu" style="margin:12px 0 6px">${cevir('Yardımcılar (isteğe bağlı)')}</p>
+      <${DolduranSecimi} secili=${secili.filter((a) => !ayni(a))} degis=${(l) => degis(l.filter((a) => !ayni(a)))} haric=${n(sorumlu)} />`;
+  }
+  NT.ui.YardimciSecimi = YardimciSecimi;
+  NT.ui.yapanlarListesi = (sorumlu, yardimcilar) => [NT.ui.kisiAdi(sorumlu), ...yardimcilar.map(NT.ui.kisiAdi)].filter(Boolean)
+    .filter((a, i, t) => t.findIndex((x) => x.toLocaleLowerCase('tr') === a.toLocaleLowerCase('tr')) === i);
   NT.ui.DEGER_YAZ.dolduranlar = (v) => (Array.isArray(v) && v.length ? v.join(', ') : '—');
 
   /* ---------------- Dolum ---------------- */
@@ -139,7 +151,7 @@
     const amb = H.ambalajlar(d);
     const [f, setF] = useState(() => kayit
       ? { tarih: kayit.tarih || bugun(), urun: kayit.urun, parti: kayit.parti || '', ambalaj: kayit.ambalaj, adet: kayit.adet, hazirlayan: kayit.hazirlayan || '', dolduranlar: kayit.dolduranlar || [], kaynakTur: kayit.kaynakTur || '', kaynakNo: kayit.kaynakNo || '', notlar: kayit.notlar || '', ekler: kayit.ekler || [] }
-      : { tarih: bugun(), urun: urunler[0]?.ad || '', parti: '', ambalaj: '1L', adet: 1, hazirlayan: kullanici(), dolduranlar: [], kaynakTur: '', kaynakNo: '', notlar: '', ekler: [], ...on });
+      : { tarih: bugun(), urun: urunler[0]?.ad || '', parti: '', ambalaj: '1L', adet: 1, hazirlayan: kullanici(), dolduranlar: [kullanici()].filter(Boolean), kaynakTur: '', kaynakNo: '', notlar: '', ekler: [], ...on });
     const s = (k) => (v) => setF((p) => ({ ...p, [k]: v }));
     const [denendi, setDenendi] = useState(false);
     const urun = H.urunBul(d, f.urun);
