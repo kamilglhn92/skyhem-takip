@@ -338,3 +338,10 @@
   .pn-emir-satir > svg { grid-row:2; grid-column:2; }
 }
 @media (prefers-reduced-motion: reduce) { .pn-emir-turu, .pn-emir-turu:hover { animation:none; transition:none; transform:none; } }
+/* 2.7 telefon bildirimi (Profil › İş emri bildirimi) */
+.pn-telefon-bildirimi { display: flex; flex-direction: column; gap: 10px; }
+.pn-telefon-bildirimi h2 { margin-bottom: 0; }
+.pn-telefon-bildirimi .pn-ayar { flex-wrap: wrap; }
+.pn-telefon-bildirimi .pn-bildirim-ac { align-self: flex-start; }
+.pn-bildirim-adimlar { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.pn-bildirim-adimlar li::marker { font-weight: 700; color: var(--ana, #2e7d32); }

@@ -747,6 +747,11 @@
     const sinir = P.gunEkle(bg, -14);
     const ac = (anahtar, B, props) => () => { gorulduYaz(anahtar); K.ac(B, props); };
     const isler = [];
+    const [bildirimDurumu] = useTelefonBildirimi();
+    // Sunumda hatırlatma yalnız ?bildirim=… ile görünür (öteki sunum ve testlerin dikkat alanı değişmesin).
+    if ((!DEMO || url.has('bildirim')) && ['kapali', 'anaEkran'].includes(bildirimDurumu) && !g.has('telefon-bildirimi'))
+      isler.push({ id: 'telefon-bildirimi', ikon: 'bilgi', sinif: 'bilgi', metin: c('Yeni işler telefonuna bildirim olarak gelsin', 'Get new tasks as phone notifications'),
+        fn: () => { gorulduYaz('telefon-bildirimi'); location.hash = '#/profil'; } });
     if (personelAraciAcik('dolum') && emirler.length) isler.push({ id: 'emir', ikon: 'dolum', sinif: 'is', metin: cm('{0} iş emri seni bekliyor', '{0} work order(s) waiting for you', emirler.length),
       fn: () => { location.href = NT.c.adres('numune', { kullanici: b.kullanici }) + '&gorunum=personel#/isemirleri'; } });
     for (const t of P.benimTaleplerim(d, b.kullanici)) {
@@ -903,11 +908,15 @@
           <div><small>${c('Onay bekleyen', 'Pending')}</small><b>${izin.bekleyen}</b></div><div class="vurgu"><small>${c('Kalan', 'Left')}</small><b>${izin.kalan}</b></div></div>
         <div class="uyari-kutu bilgi pn-izin-test"><${Ikon} ad="bilgi" /><span>${IZIN_TEST()}</span></div>
         <p class="soluk kucuk">${cm('İzin yılı {0} – {1} · kıdem {2} yıl.', 'Leave year {0} – {1} · {2} years of service.', tarihYaz(izin.bas), tarihYaz(izin.bit), izin.kidem)}</p></section>`}
+      <${TelefonBildirimi} sarmal=${telefonBildirimiBolumu} />
       <section class="pn-bolum"><h2>${c('Görünüm', 'Display')}</h2><div class="pn-ayar"><${NT.dil.DilSecimi} /><${K.TemaDugmesi} /></div></section>
       <section class="pn-bolum"><h2>${c('Gizlilik', 'Privacy')}</h2><p class="kucuk">${c('Talep ve bildirimlerinizi yalnız siz ve yönetim görürsünüz. İsimsiz bildirimlerde adınız hiçbir yerde tutulmaz; takip kodunu saklayın. Sağlık raporu görsellerini yalnız yönetim görür.', 'Only you and management see your requests and reports. Anonymous reports never store your name; keep the tracking code. Only management sees sick-note images.')}</p></section>
       ${!DEMO && NT.c.gorunumSecilebilir() && html`<${CihazGorunumu} />`}
       ${!DEMO && html`<section class="pn-bolum"><h2>${c('Hesap', 'Account')}</h2><button class="d" onClick=${async () => { if (await NT.ui.onayla(c('Bu cihazdaki oturum kapatılsın mı?', 'Sign out on this device?'), { evet: c('Çıkış yap', 'Sign out') })) b.ayril(); }}><${Ikon} ad="kapat" boyut=${15} />${c('Çıkış yap', 'Sign out')}</button></section>`}`;
   }
+
+  const { TelefonBildirimi, useTelefonBildirimi } = K;
+  const telefonBildirimiBolumu = (baslik, ic, durum) => html`<section class="pn-bolum pn-telefon-bildirimi" data-test="telefon-bildirimi" data-durum=${durum}><h2>${baslik}</h2>${ic}</section>`;
 
   /* Cihaz görünümü (2.2, SÜRÜM 2.2 NOTLARI 2. madde): yönetim yetkili hesap bu cihazda personel gibi çalışır ya da yönetime döner.
      Yalnız bu cihaz etkilenir; sunucudaki yetki değişmez (ortak/cekirdek.js › etkinHesap). */

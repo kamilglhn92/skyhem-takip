@@ -451,5 +451,74 @@
     return new Blob([dosya], { type: tur });
   }
 
+  /* ---------------- Telefon bildirimi (2.7, Yusuf Yılmaz'ın önerisi; context/kararlar.md 2026-12-07) ----------------
+     Uygulama kapalıyken yeni iş emri telefona bildirim olarak gelir (Web Push). Yalnız telefon sürümünde çalışır: hizmet çalışanı
+     (sw.js) telefon sitesinde kayıtlıdır. iPhone'da önce Safari › Paylaş › Ana Ekrana Ekle, sonra ana ekrandaki simgeden açılır
+     (iOS 16.4 ve sonrası). Genel VAPID anahtarı sunucudan okunur; gizli anahtar yalnız Supabase sırlarındadır.
+     durum(): 'acik' | 'kapali' | 'engelli' (izin reddedilmiş) | 'anaEkran' (iPhone, ana ekrana eklenmemiş) | 'desteklenmez' */
+  const telefonBildirimi = (() => {
+    const ESITLEME = 'nt.bildirim.esitlendi';
+    const iosMu = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const kuruluMu = () => (typeof matchMedia === 'function' && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+    const destek = () => typeof navigator !== 'undefined' && 'serviceWorker' in navigator && typeof window.PushManager === 'function' && typeof window.Notification === 'function';
+    const bayt = (s) => { const h = atob((s + '='.repeat((4 - (s.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(h, (x) => x.charCodeAt(0)); };
+    const kayit = async () => (destek() ? (await navigator.serviceWorker.getRegistration()) || null : null);
+    const sunucuyaYaz = (abone) => {
+      const j = abone.toJSON();
+      return istek('', 'rpc/bildirim_abone_ol', { method: 'POST', govde: { adres: j.endpoint, anahtar: j.keys.p256dh, gizli: j.keys.auth, aciklama: navigator.userAgent.slice(0, 300) }, sure: 10000 });
+    };
+    async function durum() {
+      if (!destek()) return iosMu() && !kuruluMu() ? 'anaEkran' : 'desteklenmez';
+      const k = await kayit();
+      if (!k || !k.pushManager) return iosMu() && !kuruluMu() ? 'anaEkran' : 'desteklenmez';
+      if (Notification.permission === 'denied') return 'engelli';
+      const abone = await k.pushManager.getSubscription();
+      return abone && Notification.permission === 'granted' ? 'acik' : 'kapali';
+    }
+    /* Düğmeye basınca çağrılır (izin penceresi yalnız kullanıcı dokunuşuyla açılır). */
+    async function ac() {
+      const k = await kayit();
+      if (!k || !k.pushManager) throw hataYap('Bu cihazda bildirim desteklenmiyor.', 'Desteklenmez');
+      const izin = await Notification.requestPermission();
+      if (izin !== 'granted') throw hataYap('Bildirim izni verilmedi.', 'IzinYok');
+      let abone = await k.pushManager.getSubscription();
+      if (!abone) {
+        const genel = await istek('', 'rpc/bildirim_genel_anahtari', { method: 'POST', govde: {}, sure: 10000 });
+        if (!genel) throw hataYap('Bildirimler sunucuda henüz kurulmadı.', 'SunucuHatasi');
+        abone = await k.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bayt(genel) });
+      }
+      await sunucuyaYaz(abone);
+      try { localStorage.setItem(ESITLEME, String(Date.now())); } catch { /* yoksay */ }
+    }
+    async function kapat() {
+      const k = await kayit();
+      const abone = k && k.pushManager && (await k.pushManager.getSubscription());
+      if (!abone) return;
+      await istek('', 'rpc/bildirim_abonelikten_cik', { method: 'POST', govde: { adres: abone.endpoint }, sure: 10000 }).catch(() => {});
+      await abone.unsubscribe();
+    }
+    /* Açık abonelik günde bir sunucuya yeniden yazılır: push adresi değişebilir, telefonda hesap değişmiş olabilir. */
+    async function esitle() {
+      try {
+        if (!oturum.var() || !destek() || Notification.permission !== 'granted') return;
+        if (Date.now() - Number(localStorage.getItem(ESITLEME) || 0) < 86400000) return;
+        const k = await kayit();
+        const abone = k && k.pushManager && (await k.pushManager.getSubscription());
+        if (!abone) return;
+        await sunucuyaYaz(abone);
+        localStorage.setItem(ESITLEME, String(Date.now()));
+      } catch { /* bir sonraki açılışta yeniden denenir */ }
+    }
+    /* Yerel deneme: sunucuya gitmeden bu telefonda bir bildirim gösterir. */
+    async function dene(baslik, govde) {
+      const k = await kayit();
+      if (!k) throw hataYap('Bu cihazda bildirim desteklenmiyor.', 'Desteklenmez');
+      await k.showNotification(baslik, { body: govde, icon: 'simge-192.png', badge: 'simge-192.png', tag: 'skyhem-deneme', data: { adres: 'SKYHEM%20Takip.html' } });
+    }
+    return { durum, ac, kapat, esitle, dene, iosMu };
+  })();
+  if (typeof window !== 'undefined') setTimeout(() => telefonBildirimi.esitle(), 5000);
+
+  NT.telefonBildirimi = telefonBildirimi;
   NT.bulut = { kodDogrula, SUNUCU, uygulamaOnerisiYaz, uygulamaOnerileriniOku, uygulamaOnerisiKarar, uygulamaOnerisiSil, surumOkunduMu, surumOkunduYaz, surumNotlari, surumHedefliNotlari, islemKayitlariniOku, izinTalebiDuzenle, uretimFormlariniOku, uretimFormuOku, tedarikTalepDurumu };
 })();

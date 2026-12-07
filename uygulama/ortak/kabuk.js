@@ -295,9 +295,64 @@
         ${hata && html`<div class="uyari-kutu yok" style="margin-top:10px"><${Ikon} ad="uyari" /><span>${hata}</span></div>`}`}
     <//>`;
   }
+  /* Telefon bildirimi (2.7, Yusuf Yılmaz'ın Öneri Postası önerisi): uygulama kapalıyken yeni iş emri telefona bildirim olarak gelir.
+     Asıl iş ortak/bulut.js › NT.telefonBildirimi'nde. Personel › Profil ve yönetimde Ayarlar › Profil aynı bileşeni kullanır. Sunumda sunucuya gidilmez; durum ?bildirim=acik|kapali|anaEkran|engelli ile seçilebilir. */
+  const sunumMu = () => b.mod === 'demo';
+  const adresParam = (ad) => new URLSearchParams(location.search).get(ad);
+  /* Yönetimde (Ayarlar › Profil) kart yalnız telefonda görünür; bilgisayar programında gizlenir. */
+  const telefonBildirimiKarti = (baslik, ic, durum) => ['desteklenmez', 'yukleniyor'].includes(durum) ? null
+    : html`<${AyarKarti} baslik=${baslik}><div class="telefon-bildirimi" data-test="telefon-bildirimi" data-durum=${durum}>${ic}</div><//>`;
+  const BILDIRIM_DURUMLARI = ['acik', 'kapali', 'engelli', 'anaEkran', 'desteklenmez'];
+  function useTelefonBildirimi() {
+    const sunum = sunumMu() && BILDIRIM_DURUMLARI.includes(adresParam('bildirim')) ? adresParam('bildirim') : sunumMu() ? 'kapali' : '';
+    const [durum, setDurum] = useState(sunum || 'yukleniyor');
+    const yenile = () => (sunumMu() ? Promise.resolve() : NT.telefonBildirimi.durum().then(setDurum, () => setDurum('desteklenmez')));
+    useEffect(() => { yenile(); const f = () => document.visibilityState === 'visible' && yenile(); document.addEventListener('visibilitychange', f); return () => document.removeEventListener('visibilitychange', f); }, []);
+    return [durum, setDurum, yenile];
+  }
+  function TelefonBildirimi({ sarmal = telefonBildirimiKarti }) {
+    const [durum, setDurum, yenile] = useTelefonBildirimi();
+    const [bekle, setBekle] = useState(false);
+    const yap = async (fn, mesaj) => {
+      setBekle(true);
+      try { if (sunumMu()) setDurum(fn === 'ac' ? 'acik' : 'kapali'); else { await NT.telefonBildirimi[fn](); await yenile(); } bildir(mesaj); }
+      catch (e) {
+        if (!sunumMu()) await yenile();
+        bildir(e.name === 'IzinYok' ? cevir('Bildirim izni verilmedi. İsterseniz telefon ayarlarından açabilirsiniz.', 'Notification permission was not given. You can turn it on in the phone settings.')
+          : e.name === 'BaglantiYok' ? cevir('Sunucuya ulaşılamadı. İnternet bağlantısını kontrol edin.', 'Could not reach the server. Check the internet connection.')
+          : cevir('Bildirimler açılamadı. Biraz sonra yeniden deneyin.', 'Notifications could not be turned on. Try again later.'), { tur: 'hata' });
+      } finally { setBekle(false); }
+    };
+    const dene = async () => {
+      if (sunumMu()) { bildir(cevir('Sunumda deneme bildirimi gösterilmez.', 'No test notification in the presentation.')); return; }
+      try { await NT.telefonBildirimi.dene(cevir('Deneme bildirimi', 'Test notification'), cevir('Bildirimler bu telefonda çalışıyor.', 'Notifications work on this phone.')); }
+      catch { bildir(cevir('Deneme bildirimi gösterilemedi.', 'The test notification could not be shown.'), { tur: 'hata' }); }
+    };
+    const ios = sunumMu() ? adresParam('cihaz') !== 'android' : NT.telefonBildirimi.iosMu();
+    let ic;
+    if (durum === 'yukleniyor') ic = html`<p class="soluk kucuk">${cevir('Denetleniyor…', 'Checking…')}</p>`;
+    else if (durum === 'acik') ic = html`<div class="uyari-kutu iyi"><${Ikon} ad="tik" /><span>${cevir('Bu telefonda açık. Sizi bekleyen yeni bir iş olduğunda uygulama kapalı olsa da bildirim gelir; dokununca ilgili sayfa açılır.', 'On for this phone. When something new needs you, you get a notification even if the app is closed; tap it to open the related page.')}</span></div>
+      <div class="pn-ayar"><button class="d" onClick=${dene}><${Ikon} ad="bilgi" boyut=${15} />${cevir('Deneme bildirimi göster', 'Show a test notification')}</button>
+        <button class="d hayalet" disabled=${bekle} onClick=${() => yap('kapat', cevir('Bu telefonda bildirimler kapatıldı.', 'Notifications are off on this phone.'))}>${cevir('Bildirimleri kapat', 'Turn notifications off')}</button></div>`;
+    else if (durum === 'kapali') ic = html`<p class="kucuk">${cevir('Açarsanız, sizi bekleyen yeni bir iş olduğunda (iş emri, talep, duyuru gibi) uygulama kapalıyken bile telefonunuza bildirim gelir.', 'If you turn this on, you get a phone notification when something new needs you (a work order, a request, an announcement), even when the app is closed.')}</p>
+      <button class="d ana-d pn-bildirim-ac" disabled=${bekle} onClick=${() => yap('ac', cevir('Bildirimler açıldı.', 'Notifications are on.'))}><${Ikon} ad="bilgi" boyut=${15} />${cevir('Bildirimleri aç', 'Turn notifications on')}</button>
+      <p class="soluk kucuk">${cevir('Telefon izin soracak: “İzin ver” deyin.', 'The phone will ask for permission: choose “Allow”.')}</p>`;
+    else if (durum === 'anaEkran') ic = html`<p class="kucuk">${cevir('iPhone’da bildirim için uygulamayı önce ana ekrana eklemeniz gerekir:', 'On iPhone, first add the app to the home screen:')}</p>
+      <ol class="pn-bildirim-adimlar">
+        <li>${cevir('Safari’nin altındaki Paylaş düğmesine (kare ve yukarı ok) dokunun.', 'Tap the Share button (square with an up arrow) at the bottom of Safari.')}</li>
+        <li>${cevir('Listeden “Ana Ekrana Ekle”yi seçin, sağ üstte “Ekle”ye dokunun.', 'Choose “Add to Home Screen”, then tap “Add”.')}</li>
+        <li>${cevir('Ana ekrandaki SKYHEM simgesinden uygulamayı açın, giriş yapın ve Profil’e dönüp “Bildirimleri aç”a dokunun.', 'Open the app from the SKYHEM icon on the home screen, sign in, come back to Profile and tap “Turn notifications on”.')}</li>
+      </ol><p class="soluk kucuk">${cevir('iOS 16.4 ya da daha yenisi gerekir.', 'Requires iOS 16.4 or later.')}</p>`;
+    else if (durum === 'engelli') ic = html`<div class="uyari-kutu yok"><${Ikon} ad="uyari" /><span>${ios
+        ? cevir('Bildirim izni kapalı. iPhone Ayarlar › Bildirimler › SKYHEM’den “Bildirimlere İzin Ver”i açın, sonra buraya dönün.', 'Notification permission is off. Open iPhone Settings › Notifications › SKYHEM and turn on “Allow Notifications”, then come back.')
+        : cevir('Bildirim izni kapalı. Adres çubuğundaki kilit simgesi (ya da Ayarlar › Uygulamalar › SKYHEM) › Bildirimler’den izin verin, sonra buraya dönün.', 'Notification permission is off. Allow it from the lock icon in the address bar (or Settings › Apps › SKYHEM) › Notifications, then come back.')}</span></div>`;
+    else ic = html`<p class="soluk kucuk">${cevir('Bu cihazda telefon bildirimi kullanılamıyor. Telefonda Chrome’dan ya da ana ekrana eklenmiş SKYHEM uygulamasından açın (iPhone’da iOS 16.4 ve sonrası).', 'Phone notifications are not available on this device. Open the app on a phone in Chrome or from the SKYHEM icon on the home screen (iPhone: iOS 16.4 or later).')}</p>`;
+    return sarmal(cevir('Telefon bildirimleri', 'Phone notifications'), ic, durum);
+  }
+
   function AyarlarSayfasi({ aciklama, cop, children }) {
     return html`<${Selam} baslik=${cevir("Ayarlar")}>${aciklama || cevir("Buradaki ayarlar bu sistemi kullanan herkes için ortaktır (profil ve görünüm hariç).")}<//>
-      <${Profil} />${b.hesap && (b.hesap.mimar || b.hesap.onay) && html`<${Hesaplar} />`}${children}<${Bulut} />${cop && yazabilir() && html`<${CopKutusu} turler=${cop} />`}<${Yedek} onEk=${b.modul.id} />`;
+      <${Profil} />${(b.hesap || b.mod === 'demo') && html`<${TelefonBildirimi} />`}${b.hesap && (b.hesap.mimar || b.hesap.onay) && html`<${Hesaplar} />`}${children}<${Bulut} />${cop && yazabilir() && html`<${CopKutusu} turler=${cop} />`}<${Yedek} onEk=${b.modul.id} />`;
   }
 
   /* ---------------- İskelet ---------------- */
@@ -462,7 +517,7 @@
 
   NT.kabuk = {
     yazmaKisitla, yazabilir, yetkili, gorebilir, saltAlt, calistir, ac, sil, yeniNo, excel, sayiYaz, demoTanimla, temaUygula, temaAl,
-    Selam, Kart, Cipler, Kpi, Cubuklar, FormAlt, OneriGirdi, AyarKarti, AyarlarSayfasi, CopKutusu, Kurulum, TemaDugmesi, Katman,
+    Selam, Kart, Cipler, Kpi, Cubuklar, FormAlt, OneriGirdi, AyarKarti, AyarlarSayfasi, TelefonBildirimi, useTelefonBildirimi, CopKutusu, Kurulum, TemaDugmesi, Katman,
   };
 })();
 

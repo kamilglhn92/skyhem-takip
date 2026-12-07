@@ -450,7 +450,14 @@
       return Number.isFinite(kayitli?.x) && Number.isFinite(kayitli?.y) ? postaSinirla(kayitli.x, kayitli.y) : null;
     });
     const [durgun, setDurgun] = useState(() => postaAyarOku('durgun') === true);
-    const [acik, setAcik] = useState(false);
+    /* Telefon bildirimi (2.7): Öneri Postası bildirimine dokununca adres ?posta=ac ile gelir; pencere açılır, parametre adresten silinir. */
+    const [acik, setAcik] = useState(() => {
+      const q = new URLSearchParams(location.search);
+      if (q.get('posta') !== 'ac') return false;
+      q.delete('posta');
+      try { history.replaceState(history.state, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash); } catch (_) { /* yerel dosya */ }
+      return true;
+    });
     const dugme = useRef();
     const surukleme = useRef(null);
     const tasindi = useRef(false);
