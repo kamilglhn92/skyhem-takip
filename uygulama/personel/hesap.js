@@ -4,7 +4,8 @@
  * Koleksiyonlar:
  *   talep     { no: TL-YYYY-NNNN, tur: 'izin' | 'malzeme' | 'ariza', sahip (ad), tarih (oluşturma günü),
  *               durum: 'bekliyor' | 'onaylandi' | 'reddedildi' | 'tamamlandi', karar: { kim, tarih, not },
- *               izin:    izinTur ('yillik' | 'mazeret' | 'raporlu' | 'ucretsiz'), bas, bit, gun, aciklama, rapor: [ek]
+ *               izin:    izinTur ('yillik' | 'mazeret' | 'raporlu' | 'ucretsiz' | 'saatlik'), bas, bit, gun, aciklama, rapor: [ek]
+ *                        saatlik (2.6): tek iş günü (bit = bas = isbasi, gun 0), cikis ve donus 'SS:DD', saat (ondalık, en fazla 8)
  *               malzeme: kalemler: [{ ad, adet, birim, not }], acil (eski kayıtlarda neden)
  *               ariza:   yer, aciklama, foto: [ek], durdu
  *               diger:   konu, aciklama, acil (genel talep: satın alma, abonelik, eğitim, yazılım…; 2.1) }
@@ -52,7 +53,19 @@
     { id: 'mazeret', ad: 'Mazeret izni', adEn: 'Excused leave', yoklama: 'izin' },
     { id: 'raporlu', ad: 'Raporlu', adEn: 'Sick leave', yoklama: 'rapor' },
     { id: 'ucretsiz', ad: 'Ücretsiz izin', adEn: 'Unpaid leave', yoklama: 'izin' },
+    { id: 'saatlik', ad: 'Saatlik izin', adEn: 'Hourly leave', yoklama: 'saatlik', saatlik: true },
   ];
+  /* Saatlik izin (2.6, Erkan Eser'in Öneri Postası önerisi): hastane randevusu, vizite gibi gün içindeki kısa çıkış.
+     Tek iş günü; çıkış ve dönüş saati; süre dakikadan saate (2 ondalık). Daha uzun yokluk için mazeret izni seçilir. */
+  const SAATLIK_EN_FAZLA = 8;
+  const saatMi = (s) => /^([01]\d|2[0-3]):[0-5]\d$/.test(s || '');
+  const dakika = (s) => +s.slice(0, 2) * 60 + +s.slice(3, 5);
+  function izinSaati(cikis, donus) {
+    if (!saatMi(cikis) || !saatMi(donus)) return 0;
+    const fark = dakika(donus) - dakika(cikis);
+    return fark > 0 ? Math.round((fark / 60) * 100) / 100 : 0;
+  }
+  const saatYazi = (s) => (Number(s) || 0).toLocaleString(NT.dil ? NT.dil.yerel() : 'tr-TR', { maximumFractionDigits: 2 });
   const TALEP_DURUM = {
     bekliyor: { ad: 'Onay bekliyor', adEn: 'Awaiting approval', rozet: 'kritik', ikon: 'saat' },
     onaylandi: { ad: 'Onaylandı', adEn: 'Approved', rozet: 'iyi', ikon: 'daire_tik' },
@@ -149,6 +162,8 @@
 
   /* Bir talebin bir satırlık özeti (listelerde). */
   function talepOzet(t) {
+    if (t.tur === 'izin' && t.izinTur === 'saatlik')
+      return `${adi(izinTuru(t.izinTur))} · ${NT.c.tarihYaz(t.bas)} · ${t.cikis}–${t.donus} (${saatYazi(t.saat)} ${c('sa', 'h')})`;
     if (t.tur === 'izin') {
       const ayni = t.bas === t.bit;
       const tarih = ayni ? NT.c.tarihYaz(t.bas) : `${NT.c.tarihYaz(t.bas)} – ${NT.c.tarihYaz(t.bit)}`;
@@ -168,5 +183,6 @@
     c, adi, TALEP_TURLERI, BILDIRIM_TURLERI, IZIN_TURLERI, TALEP_DURUM, BILDIRIM_DURUM, BILDIRIM_KARARLARI, BILDIRIM_SONUC, BIRIMLER, STOK_TURLERI, talepTuru, bildirimTuru, izinTuru, stokTuru, kalemYazi,
     gunEkle, gunSay, kidemYili, yillikHak, izinYili, kisiler, kisiBul, talepler, bildirimler, benimTaleplerim, bekleyenler, yeniBildirimler,
     izinDurumu, takipKodu, talepOzet, dikkatSayisi, mesajlar, sahipMesajiBekliyor,
+    SAATLIK_EN_FAZLA, saatMi, izinSaati, saatYazi,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

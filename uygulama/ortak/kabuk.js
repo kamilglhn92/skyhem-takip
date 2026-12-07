@@ -28,7 +28,7 @@
   /* gizli: sistem yetkili olmayanlara hiç gösterilmez (Enerji); karşılama ekranı da kartı gizler (portal.js › ozel). */
   /* Canlıda personel rolü (mimar değil) yönetim modüllerini açamaz (sunucu da vermez; context/personel-paneli.md 2. aşama). */
   /* "Yok" yönetim modüllerini kapatır. Personel görünümü olan modüllerde kişinin kendi kaydı açık kalabilir. */
-  const YONETIM_MODULLERI = ['satis', 'su', 'enerji', 'klips'];
+  const YONETIM_MODULLERI = ['satis', 'su', 'enerji', 'kullanmasu', 'klips'];
   const gorebilir = () => (!kisit.gizli || yetkili()) && !(NT.c.personelRolu() && YONETIM_MODULLERI.includes(b.modul.id))
     && !(b.modul.id === 'tedarik' && b.mod !== 'demo' && !NT.c.tedarikYetkili())
     && !(b.modul.id === 'yoklama' && !NT.c.personelAraciAcik('yoklama'))

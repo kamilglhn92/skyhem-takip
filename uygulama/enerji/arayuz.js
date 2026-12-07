@@ -175,6 +175,7 @@
     try {
       if (/pdf$/i.test(dosya.type || '') || /\.pdf$/i.test(dosya.name || '')) okunan = F.desbasOku(await F.ogeleriOku(dosya));
     } catch (e) { bildir(`${cevir('PDF açılamadı')}: ${e.message}`, { tur: 'hata' }); }
+    if (okunan && okunan.tur === 'su') { bildir(cevir('Bu bir kullanma suyu faturası; Kullanma Suyu sistemine bırakın.', 'This is a utility water bill; drop it into the Utility Water system.', 'Это счёт за техническую воду; загрузите его в систему «Техническая вода».'), { tur: 'hata' }); return; }
     if (okunan) { K.ac(FaturaOnay, { okunan, dosya }); return; }
     let belge;
     try { belge = [await depo().ekYaz(dosya)]; } catch (e) { bildir(`${cevir('Dosya yüklenemedi', 'File upload failed')}: ${e.message}`, { tur: 'hata' }); return; }

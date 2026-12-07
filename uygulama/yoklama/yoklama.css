@@ -39,6 +39,8 @@
 .yk-cizelge td.yok.bilgi { background: var(--bilgi-z); color: var(--bilgi); }
 .yk-cizelge td.yok.mor { background: var(--mor-z); color: var(--mor); }
 .yk-cizelge td.yok.kritik { background: var(--kritik-z); color: var(--kritik); }
+/* Saatlik izin (2.6): gün çalışılmış sayılır; yokluk renginden ayrı, mor çerçeveli */
+.yk-cizelge td.saatlik { color: var(--mor); box-shadow: inset 0 0 0 1.5px var(--mor-z); background: var(--yuzey); }
 .yk-lejant { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; font-size: 12.5px; color: var(--ikincil); }
 .yk-lejant span { display: inline-flex; align-items: center; gap: 6px; }
 .yk-lejant i { font-style: normal; min-width: 26px; padding: 2px 4px; border-radius: 6px; text-align: center; font-weight: 700; background: var(--yuzey3); }
@@ -48,6 +50,7 @@
 .yk-lejant i.yok.bilgi { background: var(--bilgi-z); color: var(--bilgi); }
 .yk-lejant i.yok.mor { background: var(--mor-z); color: var(--mor); }
 .yk-lejant i.yok.kritik { background: var(--kritik-z); color: var(--kritik); }
+.yk-lejant i.saatlik { color: var(--mor); background: var(--yuzey); border: 1.5px solid var(--mor-z); }
 .yk-lejant i.kapali { color: var(--soluk); }
 .yk-ozet td, .yk-ozet th { white-space: nowrap; }
 
@@ -81,6 +84,7 @@
   .yk-takvim-gun.yok.bilgi { background: var(--bilgi-z); color: var(--bilgi); }
   .yk-takvim-gun.yok.mor { background: var(--mor-z); color: var(--mor); }
   .yk-takvim-gun.yok.kritik { background: var(--kritik-z); color: var(--kritik); }
+  .yk-takvim-gun.saatlik { color: var(--mor); border-color: var(--mor); }
   .yk-takvim-ozet { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; color: var(--ikincil); font-size: 12px; }
   .yk-takvim-ozet span { display: inline-flex; align-items: center; gap: 5px; }
   /* Durum harfleri açıklaması: takvimdeki renkle aynı */

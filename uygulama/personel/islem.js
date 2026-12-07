@@ -8,7 +8,7 @@
   const DEMO = new URLSearchParams(location.search).has('demo');
   const MODULLER = {
     numune: ['Numune', 'Samples'], satis: ['Satış', 'Sales'], su: ['İçme suyu', 'Water'], yemek: ['Yemek', 'Meals'],
-    yoklama: ['Yoklama', 'Attendance'], enerji: ['Enerji', 'Energy'], personel: ['Personel', 'Staff'],
+    yoklama: ['Yoklama', 'Attendance'], enerji: ['Enerji', 'Energy'], kullanmasu: ['Kullanma suyu', 'Utility water', 'Техническая вода'], personel: ['Personel', 'Staff'],
     uretim: ['Üretim', 'Production'], uretimstok: ['Üretim Stoku', 'Production stock'], klips: ['Klips', 'Clips'],
     oneri: ['Öneri Postası', 'Suggestion mail'], ekler: ['Belgeler', 'Attachments'],
   };
@@ -16,7 +16,7 @@
     geri_al: ['Geri alındı', 'Restored'], onay: ['Onaylandı', 'Approved'], ret: ['Reddedildi', 'Declined'] };
   const ALANLAR = { no: 'Numara', durum: 'Durum', tur: 'Tür', tip: 'Hareket', urun: 'Ürün', parti: 'Parti', adet: 'Adet', gram: 'Gram',
     ambalaj: 'Ambalaj', tarih: 'Tarih', ay: 'Ay', yil: 'Yıl', donem: 'Dönem', bolum: 'Bölüm', pozisyon: 'Pozisyon', isbasi: 'İşbaşı',
-    bas: 'Başlangıç', bit: 'Bitiş', gun: 'Gün', izinTur: 'İzin türü', aciklama: 'Açıklama', karar: 'Karar', rapor: 'Rapor',
+    bas: 'Başlangıç', bit: 'Bitiş', gun: 'Gün', izinTur: 'İzin türü', cikis: 'Çıkış saati', donus: 'Dönüş saati', saat: 'Süre (saat)', aciklama: 'Açıklama', karar: 'Karar', rapor: 'Rapor',
     metin: 'Metin', sahip: 'Talep sahibi', gorseller: 'Görseller', alanlar: 'Form alanları', degisiklikler: 'Değişiklikler' };
   const ad = (liste, key) => liste[key] ? c(...liste[key]) : key;
   const yetkili = () => {

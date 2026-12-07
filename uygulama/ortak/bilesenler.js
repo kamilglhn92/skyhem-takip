@@ -247,7 +247,7 @@
     personel: ['Personel paneli', 'Staff panel'], 'personel-talepleri': ['Personel talepleri', 'Staff requests'],
     uretim: ['Üretim', 'Production'], numune: ['Numune Takip', 'Sample tracking'], satis: ['Satış Takip', 'Sales tracking'],
     klips: ['Klips Takip', 'Seal tracking'], su: ['İçme Suyu', 'Drinking water'], yemek: ['Yemek', 'Meals'],
-    yoklama: ['Yoklama', 'Attendance'], enerji: ['Enerji', 'Energy'],
+    yoklama: ['Yoklama', 'Attendance'], enerji: ['Enerji', 'Energy'], kullanmasu: ['Kullanma Suyu', 'Utility Water', 'Техническая вода'],
   };
   const oneriPanelAdi = (id) => cevir(...(Object.hasOwn(ONERI_PANELLERI, id) ? ONERI_PANELLERI[id] : ONERI_PANELLERI.portal));
   const ONERI_SAYFA = 25;
@@ -480,12 +480,9 @@
       return () => { window.removeEventListener('pointermove', izle); cancelAnimationFrame(kare); el.style.removeProperty('--gx'); el.style.removeProperty('--gy'); };
     }, [durgun]);
     /* Birkaç saniyede bir, art arda aynısı gelmeyecek biçimde rastgele bir hareket. İlk hareket selamdır.
-       Pencere açıkken, "Hareketi durdur" seçiliyken, sekme arka plandayken ve sistemde hareket azaltma açıkken oynamaz.
-       Dokunmatik ekranlarda hiç oynamaz: telefon tarayıcıları 3B hareketi bütün sayfayı yeniden çizerek gösteriyor,
-       ekran 6–12 sn'de bir titriyordu (İş 077). */
+       Pencere açıkken, "Hareketi durdur" seçiliyken, sekme arka plandayken ve sistemde hareket azaltma açıkken oynamaz. */
     useEffect(() => {
-      const dokunmatik = window.matchMedia?.('(hover: none)')?.matches;
-      if (durgun || acik || dokunmatik) { setOyun((o) => (o.ad ? { ...o, ad: '' } : o)); return undefined; }
+      if (durgun || acik) { setOyun((o) => (o.ad ? { ...o, ad: '' } : o)); return undefined; }
       const azHareket = window.matchMedia?.('(prefers-reduced-motion: reduce)');
       let plan;
       let bitis;

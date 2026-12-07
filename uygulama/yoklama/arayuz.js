@@ -66,8 +66,9 @@
     if (g.yok) return cevir(Y.tur(g.tur).ad) + (g.yarim ? ` (${cevir('yarım gün', 'half day')}${T.yarimGun(t) ? ', ' + cevir('arife', 'holiday eve') : ''})` : '');
     if (g.tatil) return `${cevir('Çalıştı')} (${T.tatil(t) ? cevir('resmî tatil', 'public holiday') : cevir('hafta sonu', 'weekend')})${g.saat ? ` · ${Y.saatYaz(g.saat)} ${cevir('sa', 'hr')}` : ''}`;
     if (g.kapali) return T.tatil(t) ? cevir(T.tatil(t)) : cevir('Hafta sonu');
-    if (g.gelecek && !g.saat) return cevir('Gelecek iş günü');
-    return g.saat ? NT.dil.m('İşte · +{0} sa mesai', Y.saatYaz(g.saat)) : cevir('İşte');
+    const saatlik = g.izinKayit ? NT.dil.m('Saatlik izin {0} sa', Y.saatYaz(g.izinSaat || 0)) : '';
+    if (g.gelecek && !g.saat) return saatlik || cevir('Gelecek iş günü');
+    return (g.saat ? NT.dil.m('İşte · +{0} sa mesai', Y.saatYaz(g.saat)) : cevir('İşte')) + (saatlik ? ' · ' + saatlik : '');
   }
 
   /* ---------------- Kayıt penceresi (istisna) ---------------- */
@@ -82,8 +83,10 @@
     const gun = f.bas && f.bit >= f.bas ? Y.kayitGunleri({ tur: f.tur, bas: f.bas, bit: f.bit, yarim: f.yarim && f.bas === f.bit }) : { is: 0, takvim: 0 };
     const cakisan = f.tur ? f.kisiler.flatMap((k) => Y.cakisanlar(d, { id: kayit?.id, kisi: k, tur: f.tur, bas: f.bas, bit: f.bit })) : [];
     const hata = !f.kisiler.length ? 'Kişi seçin' : !f.tur ? 'Ne olduğunu seçin' : !f.bas ? 'Tarih seçin' : f.bit < f.bas ? 'Bitiş, başlangıçtan önce olamaz'
-      : t.saat && f.tur === 'mesai' && !(saatSayi(f.saat) > 0) ? 'Fazla mesai saatini yazın' : '';
+      : t.saat && f.tur === 'mesai' && !(saatSayi(f.saat) > 0) ? 'Fazla mesai saatini yazın'
+      : f.tur === 'saatlik' && !(saatSayi(f.saat) > 0 && saatSayi(f.saat) <= 8) ? 'İzin saatini yazın (en fazla 8)' : '';
     const uyari = f.tur === 'mesai' && gun.is === 0 && f.bas ? 'Seçilen günler iş günü değil; hafta sonu/tatil için “Hafta sonu / tatil çalıştı”yı seçin.'
+      : f.tur === 'saatlik' && gun.is === 0 && f.bas ? 'Saatlik izin yalnız iş günlerinde sayılır; seçilen günler iş günü değil.'
       : f.tur === 'tatil' && gun.takvim - gun.is === 0 && f.bas ? 'Seçilen gün iş günü; iş günündeki ek çalışma için “Fazla mesai”yi seçin.' : '';
     async function kaydet() {
       setDenendi(true);
@@ -107,7 +110,7 @@
           <div class="secenekler">${Y.TURLER.map((x) => html`<button type="button" class=${'secenek yk-tur ' + x.renk + (f.tur === x.id ? ' secili' : '')} onClick=${() => s('tur')(x.id)}>${cevir(x.ad)}</button>`)}</div><//>
         <${Alan} etiket=${cevir("Başlangıç")} sinif="s4"><input class="girdi" type="date" value=${f.bas} onInput=${(e) => setF((p) => ({ ...p, bas: e.target.value, bit: p.bit < e.target.value || p.bit === p.bas ? e.target.value : p.bit }))} /><//>
         <${Alan} etiket=${cevir("Bitiş")} sinif="s4" hata=${denendi && f.bit < f.bas ? 'Başlangıçtan önce olamaz' : ''} ipucu=${gun.takvim ? NT.dil.m("{0} gün · {1} iş günü", gun.takvim, Y.saatYaz(gun.is)) : ''}><input class="girdi" type="date" value=${f.bit} min=${f.bas} onInput=${(e) => s('bit')(e.target.value)} /><//>
-        ${t && t.saat ? html`<${Alan} etiket=${f.tur === 'mesai' ? cevir("Fazla mesai (saat, günlük)") : cevir("Çalışılan saat (isteğe bağlı)")} sinif="s4" hata=${denendi && f.tur === 'mesai' && !(saatSayi(f.saat) > 0) ? 'Saati yazın' : ''}>
+        ${t && t.saat ? html`<${Alan} etiket=${f.tur === 'mesai' ? cevir("Fazla mesai (saat, günlük)") : f.tur === 'saatlik' ? cevir("İzin süresi (saat, günlük)") : cevir("Çalışılan saat (isteğe bağlı)")} sinif="s4" hata=${denendi && (f.tur === 'mesai' || f.tur === 'saatlik') && !(saatSayi(f.saat) > 0) ? 'Saati yazın' : ''}>
             <input class="girdi sayi" inputmode="decimal" value=${f.saat} onInput=${(e) => s('saat')(e.target.value)} placeholder=${cevir("Örn: 2,5")} /><//>`
           : t && t.yok && f.bas === f.bit && T.isGunu(f.bas) ? (T.yarimGun(f.bas)
             ? html`<${Alan} etiket=${cevir("Süre")} sinif="s4" ipucu=${cevir(T.yarimGun(f.bas))}><div class="girdi yk-yarim-bilgi">${cevir("Yarım gün sayılır")}</div><//>`
@@ -188,7 +191,7 @@
     return html`<div class="tablo-kap"><table class="tablo yk-ozet"><thead><tr><th>${cevir("Personel")}</th><th class="sag" title=${cevir("Takvimdeki iş günü (hafta içi, tatil hariç)")}>${cevir("İş günü")}</th><th class="sag">${cevir("Çalıştı")}</th>
       <th class="sag">${cevir("Rapor")}</th><th class="sag">${cevir("Yıllık izin")}</th><th class="sag">${cevir("Mazeret")}</th><th class="sag">${cevir("Gelmedi")}</th><th class="sag">${cevir("Fazla mesai")}</th><th class="sag" title=${cevir("Hafta sonu / resmî tatil çalışması")}>${cevir("HS/RT çalışma")}</th></tr></thead><tbody>
       ${ozet.map((x) => html`<tr><td><b>${x.kisi.ad}</b></td><td class="sag sayi">${x.isGunu}</td><td class="sag sayi">${Y.saatYaz(x.calisti)}</td>
-        <td class="sag sayi">${x.rapor ? Y.saatYaz(x.rapor) : ''}${x.raporTakvim > x.rapor ? html`<div class="kucuk soluk">${Y.saatYaz(x.raporTakvim)} ${cevir("takvim g.")}</div>` : ''}</td><td class="sag sayi">${x.yillik ? Y.saatYaz(x.yillik) : ''}</td><td class="sag sayi">${x.izin ? Y.saatYaz(x.izin) : ''}</td><td class="sag sayi">${x.gelmedi ? Y.saatYaz(x.gelmedi) : ''}</td>
+        <td class="sag sayi">${x.rapor ? Y.saatYaz(x.rapor) : ''}${x.raporTakvim > x.rapor ? html`<div class="kucuk soluk">${Y.saatYaz(x.raporTakvim)} ${cevir("takvim g.")}</div>` : ''}</td><td class="sag sayi">${x.yillik ? Y.saatYaz(x.yillik) : ''}</td><td class="sag sayi">${x.izin ? Y.saatYaz(x.izin) : ''}${x.saatlik ? html`<div class="kucuk soluk">${NT.dil.m("+{0} sa saatlik", Y.saatYaz(x.saatlik))}</div>` : ''}</td><td class="sag sayi">${x.gelmedi ? Y.saatYaz(x.gelmedi) : ''}</td>
         <td class="sag sayi">${x.mesaiSaat ? NT.dil.m("{0} sa", Y.saatYaz(x.mesaiSaat)) : ''}${tam && x.mesaiGun ? html`<div class="kucuk soluk">${x.mesaiGun} ${cevir("günde")}</div>` : ''}</td>
         <td class="sag sayi">${x.tatilGun ? `${x.tatilGun} g${x.tatilSaat ? ` · ${Y.saatYaz(x.tatilSaat)} sa` : ''}` : ''}${tam && x.tatilGun ? html`<div class="kucuk soluk">${[x.cumartesi && `Cmt ${x.cumartesi}`, x.pazar && `Paz ${x.pazar}`, x.resmi && `RT ${x.resmi}`].filter(Boolean).join(' · ')}</div>` : ''}</td></tr>`)}
     </tbody></table></div>`;
@@ -224,7 +227,7 @@
       ['izin', cevir('İzinli gün'), Y.saatYaz(x.yillik + x.izin), cevir('gün')],
       ['calisma', cevir('Çalışma günü'), Y.saatYaz(x.calisti + x.tatilGun), cevir('gün')],
     ];
-    const kullanilan = new Set(gunler.map((t) => x.gunler[t]).filter((g) => g.yok || g.tatil).map((g) => g.tatil ? 'tatil' : g.tur));
+    const kullanilan = new Set(gunler.map((t) => x.gunler[t]).filter((g) => g.yok || g.tatil || g.izinKayit).map((g) => g.tatil ? 'tatil' : g.yok ? g.tur : 'saatlik'));
     return html`<div class="yk-kisisel-mobil">
       <div class="yk-kpi">${kutular.map(([id, ad, deger, birim]) => html`<div class=${'yk-kpi-' + id}><small>${ad}</small><b>${deger}<span>${birim}</span></b></div>`)}</div>
       <div class="yk-takvim" role="group" aria-label=${Y.ayAdi(gunler[0].slice(0, 7))}>
@@ -232,9 +235,9 @@
         ${Array.from({ length: bosluk }, () => html`<span aria-hidden="true"></span>`)}
         ${gunler.map((t) => {
           const g = x.gunler[t];
-          const sinif = g.disarda ? 'disarda' : g.yok ? 'yok ' + Y.tur(g.tur).renk : g.saat || g.tatil ? 'mesai' : g.kapali ? 'kapali' : '';
+          const sinif = g.disarda ? 'disarda' : g.yok ? 'yok ' + Y.tur(g.tur).renk : g.saat || g.tatil ? 'mesai' : g.kapali ? 'kapali' : g.izinKayit ? 'saatlik' : '';
           // Durum harfi masaüstü çizelgedeki kodla aynı (S raporlu, Yİ yıllık izin, İ izinli, G gelmedi, Ç tatilde çalıştı).
-          const isaret = g.tatil ? 'Ç' : g.saat ? `+${Y.saatYaz(g.saat)}` : g.yok ? g.kod : T.tatil(t) ? 'RT' : '';
+          const isaret = g.tatil ? 'Ç' : g.saat ? `+${Y.saatYaz(g.saat)}` : g.yok ? g.kod : g.izinKayit ? 'Sİ' : T.tatil(t) ? 'RT' : '';
           return html`<button type="button" key=${t} data-tarih=${t} class=${'yk-takvim-gun ' + sinif}
             aria-current=${t === bugununTarihi ? 'date' : undefined}
             aria-label=${tarihYaz(t) + ' · ' + durumYazi(g, t)}
@@ -270,11 +273,11 @@
         <thead><tr><th class="ad">${cevir("Personel")}</th>${gunler.map((t) => html`<th class=${(T.isGunu(t) ? '' : 'kapali') + (t === bg ? ' bugun' : '')} title=${cevir(T.tatil(t) || T.yarimGun(t) || '')}><span>${+t.slice(8)}</span><small>${Y.gunKisa(t)}</small></th>`)}</tr></thead>
         <tbody>${ozet.map((x) => html`<tr><th class="ad">${x.kisi.ad}</th>${gunler.map((t) => {
           const g = x.gunler[t];
-          const sinif = g.disarda ? 'disarda' : g.yok ? 'yok ' + Y.tur(g.tur).renk : g.tatil ? 'tatil-calisma' : g.kapali ? 'kapali' : g.saat ? 'mesai' : g.gelecek ? 'gelecek' : 'isde';
+          const sinif = g.disarda ? 'disarda' : g.yok ? 'yok ' + Y.tur(g.tur).renk : g.tatil ? 'tatil-calisma' : g.kapali ? 'kapali' : g.saat ? 'mesai' : g.izinKayit ? 'saatlik' : g.gelecek ? 'gelecek' : 'isde';
           return html`<td class=${sinif + (t === bg ? ' bugun' : '')} title=${`${x.kisi.ad} · ${tarihYaz(t)} · ${durumYazi(g, t)}${g.kayit && g.kayit.notlar ? ' · ' + g.kayit.notlar : ''}`}
             onClick=${() => !g.disarda && hucreAc(x.kisi, t, g)}>${g.kod}</td>`;
         })}</tr>`)}</tbody></table></div>
-        <div class="yk-lejant">${[['isde', '+', 'İşte'], ['mesai', '2', 'Fazla mesai (saat)'], ...Y.TURLER.filter((t) => t.yok).map((t) => ['yok ' + t.renk, t.kod, t.ad]), ['yok bilgi', 'Yİ½', 'Yarım gün (arifede kendiliğinden)'], ['tatil-calisma', 'Ç', 'Hafta sonu / tatil çalıştı'], ['kapali', 'HT', 'Hafta tatili'], ['kapali', 'RT', 'Resmî tatil']]
+        <div class="yk-lejant">${[['isde', '+', 'İşte'], ['mesai', '2', 'Fazla mesai (saat)'], ...Y.TURLER.filter((t) => t.yok).map((t) => ['yok ' + t.renk, t.kod, t.ad]), ['yok bilgi', 'Yİ½', 'Yarım gün (arifede kendiliğinden)'], ['saatlik', 'Sİ', 'Saatlik izin (gün çalışılmış sayılır)'], ['tatil-calisma', 'Ç', 'Hafta sonu / tatil çalıştı'], ['kapali', 'HT', 'Hafta tatili'], ['kapali', 'RT', 'Resmî tatil']]
           .map(([s, k, a]) => html`<span><i class=${s}>${k}</i>${cevir(a)}</span>`)}</div>
         <${K.Kart} baslik=${cevir("Özet (İK karşılaştırması)")} stil="margin-top:18px"><${OzetTablo} ozet=${ozet} tam /><//></div>`
       : html`<${BosDurum} ikon="takvim" baslik=${cevir("Bu ay takipte kimse yok")} aciklama=${Y.ayar(d).baslangic ? NT.dil.m("Yoklama {0} tarihinden itibaren tutuluyor.", tarihYaz(Y.ayar(d).baslangic)) : ''} />`}`;
@@ -397,17 +400,17 @@
     if (!ozet.length) return bildir(cevir("Bu ay takipte kimse yok."));
     const o = Y.onay(d, ay);
     const satirlar = ozet.map((x) => ({ hucreler: [metin(x.kisi.ad, 'sol'), ...gunler.map((t) => metin(x.gunler[t].kod)), sayiH(x.isGunu), gunH(x.calisti), gunH(x.rapor), gunH(x.yillik), gunH(x.izin), gunH(x.gelmedi),
-      sayiH(x.mesaiSaat), sayiH(x.tatilGun), sayiH(x.tatilSaat), sayiH(x.pazar)] }));
-    satirlar.push({ hucreler: [metin(''), ...gunler.map(() => metin('')), ...Array(10).fill(metin(''))] });
-    satirlar.push({ hucreler: [metin('Açıklama', 'sol'), metin('+ işte · sayı: fazla mesai saati · S rapor · Yİ yıllık izin · İ izinli/mazeret · G gelmedi · Ç hafta sonu/tatil çalıştı (saat) · HT hafta tatili · RT resmî tatil', 'sol')] });
+      sayiH(x.mesaiSaat), sayiH(x.tatilGun), sayiH(x.tatilSaat), sayiH(x.pazar), gunH(x.saatlik)] }));
+    satirlar.push({ hucreler: [metin(''), ...gunler.map(() => metin('')), ...Array(11).fill(metin(''))] });
+    satirlar.push({ hucreler: [metin('Açıklama', 'sol'), metin('+ işte · sayı: fazla mesai saati · S rapor · Yİ yıllık izin · İ izinli/mazeret · G gelmedi · Sİ saatlik izin (gün çalışılmış sayılır) · Ç hafta sonu/tatil çalıştı (saat) · HT hafta tatili · RT resmî tatil', 'sol')] });
     satirlar.push({ hucreler: [metin('Onay', 'sol'), metin(o ? `${o._degistiren} · ${NT.c.zamanYaz(o._degisim)}${o.notlar ? ' · ' + o.notlar : ''}` : 'Onaylanmadı', 'sol')] });
     for (const i of Y.istisnalar(d).filter((i) => i.notlar && i.bas <= gunler[gunler.length - 1] && (i.bit || i.bas) >= gunler[0]).sort((a, x) => (a.bas < x.bas ? -1 : 1))) {
       satirlar.push({ hucreler: [metin(kisiAdi(i.kisi), 'sol'), metin(`${aralik(i)} · ${cevir(Y.tur(i.tur).ad)}: ${i.notlar}`, 'sol')] });
     }
     K.excel(`yoklama-${ay}.xlsx`, {
       sayfa: Y.ayAdi(ay),
-      sutunlar: [{ genislik: 20 }, ...gunler.map(() => ({ genislik: 4.6 })), ...[8, 8, 7, 8, 8, 8, 10, 9, 9, 9].map((genislik) => ({ genislik }))],
-      baslik: ['Personel', ...gunler.map((t) => `${+t.slice(8)} ${Y.gunKisa(t)}`), 'İş günü', 'Çalıştı', 'Rapor', 'Yıllık izin', 'Mazeret', 'Gelmedi', 'F. mesai (sa)', 'HS/RT gün', 'HS/RT saat', 'Pazar'],
+      sutunlar: [{ genislik: 20 }, ...gunler.map(() => ({ genislik: 4.6 })), ...[8, 8, 7, 8, 8, 8, 10, 9, 9, 9, 10].map((genislik) => ({ genislik }))],
+      baslik: ['Personel', ...gunler.map((t) => `${+t.slice(8)} ${Y.gunKisa(t)}`), 'İş günü', 'Çalıştı', 'Rapor', 'Yıllık izin', 'Mazeret', 'Gelmedi', 'F. mesai (sa)', 'HS/RT gün', 'HS/RT saat', 'Pazar', 'Saatlik izin (sa)'],
       satirlar,
     });
   }

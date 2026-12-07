@@ -42,6 +42,7 @@
     { id: 'yemek', ad: 'Yemek', aciklama: 'Günlük öğün sayısı, Desbaş menüsü ve ay sonu fatura kontrolü', ikon: 'yemek', hazir: true, ozet: (d) => NT.yemek.ozet(d), dikkat: (d) => NT.yemek.dikkat(d) },
     { id: 'yoklama', ad: 'Yoklama', aciklama: 'Raporlu, izinli günler ve fazla mesai; İK için aylık çizelge', ikon: 'takvim', hazir: true, ozet: (d) => NT.yoklama.ozet(d), dikkat: (d) => NT.yoklama.dikkat(d) },
     { id: 'enerji', ad: 'Enerji', aciklama: 'Elektrik ve doğalgaz: tüketim, maliyet ve birim fiyat karşılaştırması', ikon: 'simsek', hazir: true, ozel: true, ozet: (d) => NT.enerji.ozet(d), dikkat: (d) => NT.enerji.dikkat(d) },
+    { id: 'kullanmasu', ad: 'Kullanma Suyu', aciklama: 'Kullanma suyu ve atık su faturaları: tüketim, maliyet ve birim fiyat', ikon: 'dolum', hazir: true, ozel: true, ozet: (d) => NT.kullanmasu.ozet(d), dikkat: (d) => NT.kullanmasu.dikkat(d) },
     /* sunum: bulut tablosu yok; kart doğrudan sunum modunu açar, özet sabittir (context/personel-paneli.md). Personel panelindeki taleplerin yönetim tarafı. */
     { id: 'personel', ad: 'Personel talepleri', aciklama: 'İzin, malzeme, arıza talepleri ve ramak kala / öneri bildirimleri; onaylar ve izin durumu', ikon: 'kisi', hazir: true, sunum: demo,
       adres: personelTalepleri,
@@ -64,7 +65,7 @@
   const PANELLER = [
     { id: 'personel', ad: 'Personel', aciklama: 'İzin, malzeme isteği, arıza, ramak kala, öneri ve numune işleri', adres: () => NT.c.adres('personel', { kullanici: demo && NT.personelDemo.personelMi(demoKim) ? demoKim : '' }), sunum: demo },
     { id: 'uretim', ad: 'Üretim', aciklama: 'Üretim kayıtları, hammadde ve son ürün stoku', adres: () => NT.c.adres('portal', { panel: 'uretim', kullanici: q.get('kullanici') }), sunum: demo },
-    { id: 'yonetim', ad: 'Yönetim', aciklama: 'Numune, satış, içme suyu, yemek, yoklama, enerji ve personel talepleri',
+    { id: 'yonetim', ad: 'Yönetim', aciklama: 'Numune, satış, içme suyu, yemek, yoklama, enerji, kullanma suyu ve personel talepleri',
       adres: () => NT.c.adres('portal', { panel: 'yonetim', kullanici: demo && NT.personelDemo.personelMi(demoKim) ? 'Kamil' : q.get('kullanici') }) },
   ].filter((p) => !(p.id === 'yonetim' && personelRolu));
 

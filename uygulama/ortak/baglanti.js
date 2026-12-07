@@ -48,6 +48,7 @@
     yoklama: { ad: 'Yoklama', tablo: 'olaylar_yoklama', ek: '-yoklama' },
     klips: { ad: 'Klips Takip', tablo: 'olaylar_klips', ek: '-klips' },
     enerji: { ad: 'Enerji', tablo: 'olaylar_enerji', ek: '-enerji' },
+    kullanmasu: { ad: 'Kullanma Suyu', tablo: 'olaylar_kullanmasu', ek: '-kullanmasu' },
     tedarik: { ad: 'Tedarik Takip', tablo: 'olaylar_tedarik', ek: '-tedarik' },
     personel: { ad: 'Personel', tablo: 'olaylar_personel', ek: '-personel' },
     uretim: { ad: 'Üretim', tablo: 'olaylar_uretim', ek: '-uretim' },

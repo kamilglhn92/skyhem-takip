@@ -2,6 +2,7 @@
  * Enerji — fatura okuyucu. DESBAŞ doğalgaz bilgilendirme belgesi (metin katmanlı PDF) okunur; yazı tanıma ve yapay zekâ yoktur, veri dışarı çıkmaz.
  *  - ogeleriOku(dosya): pdf.js ile ilk sayfanın metin öğeleri [x, y, metin] (pdf.js ilk kullanımda internetten indirilir; Üretim'deki adres).
  *  - desbasOku(ogeler): etiket → aynı satırdaki değer. Tanınmayan belge null döner.
+ *  - Kullanma suyu belgesi de tanınır (tur: 'su'; suKayitAlanlari → Kullanma Suyu kaydı).
  *  - kayitAlanlari(okunan): Enerji kaydının alanları. Miktar sayaç farkı (Nm³), tutar ödenecek USD; faturadaki diğer değerler `fatura` alanında.
  * Tarayıcıda ve Node testlerinde ortak (araclar/test/enerji-fatura.spec.js).
  */
@@ -48,7 +49,8 @@
     const bul = (etiket) => ogeler.find((o) => o.s === etiket);
     const gaz = !!(bul('DOĞALGAZ TÜKETİM BİLGİLERİ') && bul('ÖDENECEK TUTAR (USD)'));
     const elektrik = !gaz && !!(bul('ELEKTRİK TÜKETİMİ') && bul('TOPLAM ($)'));
-    if (!gaz && !elektrik) return null;
+    const su = !gaz && !elektrik && !!(bul('KULLANMA SUYU - ATIK SU TÜKETİMİ') && bul('TOPLAM USD'));
+    if (!gaz && !elektrik && !su) return null;
     /* Etiketin satırında (|Δy| ≤ 4), sağında kalan ve koşula uyan öğeler, soldan sağa. */
     const satir = (etiket, kosul) => {
       const e = bul(etiket);
@@ -65,6 +67,7 @@
     const ay = AYLAR.indexOf(donemParca[0]);
     if (ay < 0) return null;
     const bas = { donem: `${donemParca[1]}-${String(ay + 1).padStart(2, '0')}`, ilkOkuma: gun('Önceki'), sonOkuma: gun('Son'), sonOdeme: gun('Son ödeme tarihi') };
+    if (su) return { tur: 'su', ...bas, ...suOku(ogeler, satir) };
     if (elektrik) {
       const [kwh = 0, birimUsd = 0, aktifUsd = 0] = sayilar('Aktif Tüketim (kWh) :');
       const reaktif = satir('Reaktif Tüketim (kVARh):', (s) => SAYI.test(s));
@@ -90,6 +93,42 @@
     };
   }
 
+  /* Kullanma suyu - atık su belgesi (Kullanma Suyu modülü): 4 sayaç yuvası, her birinde su ve atık su sütunu; tutarlar "$ 75,40", m³ "26 m³". */
+  const DOLAR = /^-?\$\s*-?[\d.]+(,\d+)?$/;
+  const TAM = /^-?\d+$/;
+  const dolarOku = (s) => Number(temiz(s).replace(/[^\d,-]/g, '').replace(',', '.'));
+  function suOku(ogeler, satir) {
+    const ilk = (etiket, kosul, oku) => { const [o] = satir(etiket, kosul); return o ? oku(o.s) : 0; };
+    const sira = (etiket, kosul, oku) => satir(etiket, kosul).slice(0, 8).map((o) => oku(o.s));
+    const ilkler = sira('İLK OKUMA', (s) => TAM.test(s), Number);
+    const sonlar = sira('SON OKUMA', (s) => TAM.test(s), Number);
+    const m3ler = sira('Tüketim (m³)', (s) => TAM.test(s), Number);
+    const usdler = sira('Tutar USD', (s) => DOLAR.test(s), dolarOku);
+    const sayaclar = [0, 1, 2, 3].map((i) => ({
+      suIlk: ilkler[2 * i] ?? 0, suSon: sonlar[2 * i] ?? 0, suM3: m3ler[2 * i] ?? 0, suUsd: usdler[2 * i] ?? 0,
+      atikIlk: ilkler[2 * i + 1] ?? 0, atikSon: sonlar[2 * i + 1] ?? 0, atikM3: m3ler[2 * i + 1] ?? 0, atikUsd: usdler[2 * i + 1] ?? 0,
+    }));
+    const m3Oku = (etiket) => ilk(etiket, (s) => /^-?\d+(,\d+)?\s*m³$/.test(s), (s) => Number(s.replace(/\s*m³$/, '').replace(',', '.')));
+    const t = (k) => Math.round(sayaclar.reduce((a, x) => a + x[k], 0) * 100) / 100;
+    return {
+      usd: ilk('TOPLAM USD', (s) => DOLAR.test(s), dolarOku),
+      m3: m3Oku('TOPLAM TEMİZ SU (m³)'), atikM3: m3Oku('TOPLAM ATIK SU (m³)'),
+      suUsd: t('suUsd'), atikUsd: t('atikUsd'),
+      suBirim: ilk('SU BİRİM FİYATI :', (s) => DOLAR.test(s), dolarOku),
+      atikBirim: ilk('ATIK SU BİRİM FİYATI', (s) => DOLAR.test(s), dolarOku),
+      tesisat: ilk('Tesisat no', (s) => s !== ':', (s) => s),
+      sayaclar,
+    };
+  }
+  /* Kullanma Suyu kaydının alanları (dönemin son okuma günü; faturanın geri kalanı `fatura`'da). */
+  function suKayitAlanlari(o) {
+    const { tur, usd, m3, ...fatura } = o;
+    return {
+      tarih: o.sonOkuma && o.sonOkuma.slice(0, 7) === o.donem ? o.sonOkuma : ayinSonGunu(o.donem),
+      m3, tutar: usd, notlar: '', fatura,
+    };
+  }
+
   const ayinSonGunu = (donem) => { const [y, a] = donem.split('-').map(Number); return `${donem}-${String(new Date(Date.UTC(y, a, 0)).getUTCDate()).padStart(2, '0')}`; };
   function kayitAlanlari(o) {
     const { tur, usd, ...fatura } = o;
@@ -102,5 +141,5 @@
     };
   }
 
-  NT.enerjiFatura = { ogeleriOku, desbasOku, kayitAlanlari };
+  NT.enerjiFatura = { ogeleriOku, desbasOku, kayitAlanlari, suKayitAlanlari };
 })(typeof window !== 'undefined' ? window : globalThis);

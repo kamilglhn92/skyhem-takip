@@ -8,6 +8,7 @@
  *   kisi     { ad, aktif, bas (işe başlama / takibe giriş), bit (ayrılış), sira, notlar }
  *   istisna  { kisi (id), tur, bas, bit (tarih aralığı; tek gün için bit = bas), saat, yarim (tek günlük yokluk yarım gün), notlar, ekler }
  *            tur: rapor | yillik | izin | gelmedi (yok sayılır) · mesai (iş gününde fazla mesai, günlük saat) · tatil (hafta sonu / resmî tatilde çalıştı)
+ *                 · saatlik (2.6: gün içinde birkaç saatlik izin, saat = izin saati; gün çalışılmış sayılır, saat ayrıca toplanır)
  *   onay     anahtar 'ay-YYYY-MM' { ay, notlar } — "Ayı onayla"; onaylayan ve zaman kaydın geçmişindedir
  *   ayar     'genel' { baslangic } — takibin başladığı gün (önceki günler sayılmaz)
  */
@@ -25,6 +26,7 @@
     { id: 'gelmedi', ad: 'Gelmedi', kod: 'G', renk: 'kritik', yok: true },
     { id: 'mesai', ad: 'Fazla mesai', kod: '', renk: 'iyi', saat: true, ipucu: 'İş günündeki fazla mesai; aralık seçilirse her iş gününe aynı saat yazılır' },
     { id: 'tatil', ad: 'Hafta sonu / tatil çalıştı', kod: 'Ç', renk: 'iyi', saat: true, ipucu: 'Cumartesi, Pazar veya resmî tatilde çalışma' },
+    { id: 'saatlik', ad: 'Saatlik izin', kod: 'Sİ', renk: 'mor', saat: true, ipucu: 'Gün içinde birkaç saatlik izin (hastane, vizite); gün çalışılmış sayılır, izin saati ayrıca yazılır' },
   ];
   const tur = (id) => TURLER.find((t) => t.id === id) || TURLER[0];
   const AY_ADLARI = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
@@ -65,8 +67,12 @@
     }
     const mesai = ilgili.filter((i) => i.tur === 'mesai');
     const saat = mesai.reduce((s, i) => s + sayi(i.saat), 0);
-    if (gelecek && !saat) return { kod: '', gelecek: true, kayitlar: ilgili };
-    return { kod: saat ? saatYaz(saat) : '+', tur: saat ? 'mesai' : '', kayit: mesai[0], kayitlar: ilgili, calisti: true, saat, gelecek };
+    /* Saatlik izin günü yine çalışılmış gündür; izin saati izinSaat olarak ayrıca döner. */
+    const saatlik = ilgili.filter((i) => i.tur === 'saatlik');
+    const izinSaat = saatlik.reduce((s, i) => s + sayi(i.saat), 0);
+    const ek = saatlik.length ? { izinSaat, izinKayit: saatlik[0] } : {};
+    if (gelecek && !saat) return saatlik.length ? { kod: 'Sİ', tur: 'saatlik', kayit: saatlik[0], kayitlar: ilgili, gelecek: true, ...ek } : { kod: '', gelecek: true, kayitlar: ilgili };
+    return { kod: saat ? saatYaz(saat) : saatlik.length ? 'Sİ' : '+', tur: saat ? 'mesai' : saatlik.length ? 'saatlik' : '', kayit: mesai[0] || saatlik[0], kayitlar: ilgili, calisti: true, saat, gelecek, ...ek };
   }
 
   /* Ay özeti (kişi başına). Bu ayın gelecek günleri "çalıştı"ya sayılmaz; izin/rapor gibi önceden girilenler sayılır. */
@@ -75,7 +81,7 @@
     const liste = istisnalar(d);
     const gunler = ayGunleri(ay);
     return kisiler(d, { hepsi: true }).map((k) => {
-      const x = { kisi: k, isGunu: 0, calisti: 0, rapor: 0, raporTakvim: 0, yillik: 0, izin: 0, gelmedi: 0, mesaiSaat: 0, mesaiGun: 0, tatilGun: 0, tatilSaat: 0, cumartesi: 0, pazar: 0, resmi: 0, gunler: {} };
+      const x = { kisi: k, isGunu: 0, calisti: 0, rapor: 0, raporTakvim: 0, yillik: 0, izin: 0, gelmedi: 0, mesaiSaat: 0, mesaiGun: 0, tatilGun: 0, tatilSaat: 0, cumartesi: 0, pazar: 0, resmi: 0, saatlik: 0, saatlikGun: 0, gunler: {} };
       let var_ = false;
       for (const t of gunler) {
         const g = gunDurum(d, k, t, liste, a);
@@ -85,6 +91,7 @@
         if (g.tur === 'rapor') x.raporTakvim += g.yarim ? 0.5 : 1;
         if (T.isGunu(t)) {
           x.isGunu++;
+          if (g.izinKayit) { x.saatlik += g.izinSaat || 0; x.saatlikGun++; }
           if (g.yok) { x[g.tur] += g.yarim ? 0.5 : 1; if (g.yarim && !g.gelecek) x.calisti += 0.5; }
           else if (g.calisti && !g.gelecek) { x.calisti++; if (g.saat) { x.mesaiSaat += g.saat; x.mesaiGun++; } }
         } else if (g.tatil && !g.gelecek) {

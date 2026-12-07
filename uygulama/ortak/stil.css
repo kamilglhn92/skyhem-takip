@@ -434,7 +434,9 @@ html:has(.perde, .tz-sihirbaz) .op-posta { visibility: hidden; }
   .op-posta.oyun-nabiz .op-govde { animation: op-oyun-nabiz-govde 1.4s ease both; }
 }
 @media (prefers-reduced-motion: reduce) { .op-balon { display: none; } }
-/* Dokunmatik ekranda maskot durur (İş 077): sürekli 3B salınım telefonda sayfayı titretiyordu. */
+@media (hover: none) and (prefers-reduced-motion: no-preference) {
+  .op-posta:not(.hareket-kapali) .op-egim { animation: op-salin 5s ease-in-out infinite; }
+}
 @keyframes op-salin { 0%, 100% { transform: rotateY(-18deg) rotateX(4deg); } 50% { transform: rotateY(18deg) rotateX(-4deg); } }
 @keyframes op-gezin {
   0%, 22%, 100% { transform: translate(0, 0); }

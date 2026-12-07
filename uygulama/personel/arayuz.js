@@ -121,21 +121,32 @@
 
   function IzinFormu({ kapat, talep }) {
     const d = depo();
-    const [f, setF] = useState({ izinTur: 'yillik', bas: '', bit: '', aciklama: '', rapor: [], bolum: '', pozisyon: '', isbasi: '', ...talep });
+    const [f, setF] = useState({ izinTur: 'yillik', bas: '', bit: '', aciklama: '', rapor: [], bolum: '', pozisyon: '', isbasi: '', cikis: '', donus: '', ...talep });
     const [denendi, setDenendi] = useState(false);
     const gonderim = useGonderim();
     const [fotoYukleniyor, setFotoYukleniyor] = useState(false);
     const s = (k) => (v) => setF((p) => ({ ...p, [k]: v }));
-    const bit = f.bit;
-    const gun = P.gunSay(f.bas, bit, f.izinTur);
+    /* Saatlik izin (2.6): tek gün, çıkış ve dönüş saati; bitiş ve işbaşı aynı gün, gün sayısı 0. */
+    const saatlik = f.izinTur === 'saatlik';
+    const bit = saatlik ? f.bas : f.bit;
+    const isbasi = saatlik ? f.bas : f.isbasi;
+    const gun = saatlik ? 0 : P.gunSay(f.bas, bit, f.izinTur);
+    const saat = saatlik ? P.izinSaati(f.cikis, f.donus) : 0;
     const durum = P.izinDurumu(d, b.kullanici);
-    const hata = { bas: !f.bas && c('Başlangıç tarihini seçin', 'Choose a start date'), bit: (!f.bit || f.bit < f.bas) && c('Bitiş tarihini başlangıçtan önce olmayacak şekilde seçin', 'Choose an end date on or after the start'),
-      gun: f.bas && f.bit && !gun && c('Seçilen aralıkta iş günü yok', 'No working days in this range') };
-    const eksikler = P.izinEksikleri({ ...f, sahip: b.kullanici, gun });
+    const hata = saatlik
+      ? { bas: !f.bas && c('Tarihi seçin', 'Choose the date'),
+        gun: f.bas && P.gunSay(f.bas, f.bas, 'saatlik') !== 1 && c('Seçilen gün iş günü değil', 'The chosen day is not a working day'),
+        saat: !saat ? c('Çıkış ve dönüş saatini seçin; dönüş çıkıştan sonra olmalı', 'Choose leaving and return times; return must be after leaving')
+          : saat > P.SAATLIK_EN_FAZLA && c('Saatlik izin en fazla 8 saat; daha uzunsa mazeret izni seçin', 'Hourly leave is at most 8 hours; choose excused leave for longer') }
+      : { bas: !f.bas && c('Başlangıç tarihini seçin', 'Choose a start date'), bit: (!f.bit || f.bit < f.bas) && c('Bitiş tarihini başlangıçtan önce olmayacak şekilde seçin', 'Choose an end date on or after the start'),
+        gun: f.bas && f.bit && !gun && c('Seçilen aralıkta iş günü yok', 'No working days in this range') };
+    const eksikler = P.izinEksikleri({ ...f, bit, isbasi, saat, sahip: b.kullanici, gun });
     function gonder() {
       setDenendi(true);
       if (eksikler.length || fotoYukleniyor) return;
-      const veri = { izinTur: f.izinTur, bas: f.bas, bit, gun, aciklama: f.aciklama.trim(), rapor: f.rapor, bolum: f.bolum.trim(), pozisyon: f.pozisyon.trim(), isbasi: f.isbasi };
+      const veri = { izinTur: f.izinTur, bas: f.bas, bit, gun, aciklama: f.aciklama.trim(), rapor: f.rapor, bolum: f.bolum.trim(), pozisyon: f.pozisyon.trim(), isbasi };
+      if (saatlik) Object.assign(veri, { cikis: f.cikis, donus: f.donus, saat });
+      else if (talep && talep.izinTur === 'saatlik') Object.assign(veri, { cikis: null, donus: null, saat: null });
       gonderim.calistir(async () => {
         if (!talep) return talepYaz(d, 'izin', veri);
         if (!DEMO) {
@@ -166,7 +177,15 @@
           <${Alan} etiket=${c('Pozisyon', 'Position')}><input aria-label=${c('Pozisyon','Position')} class="girdi" value=${f.pozisyon} maxLength="80" required onInput=${(e)=>s('pozisyon')(e.target.value)} /><//>
         </div>
         <${Alan} etiket=${c('İzin türü', 'Leave type')}><${Secenekler} sinif="iki" liste=${P.IZIN_TURLERI} deger=${f.izinTur} degis=${s('izinTur')} /><//>
+        ${saatlik ? html`<${Alan} etiket=${c('Tarih', 'Date')} hata=${denendi && (hata.bas || hata.gun)}><input aria-label=${c('Tarih','Date')} class="girdi" type="date" value=${f.bas} min=${bugun()} onInput=${(e) => s('bas')(e.target.value)} /><//>
         <div class="pn-yanyana">
+          <${Alan} etiket=${c('Çıkış saati', 'Leaving at')}><input aria-label=${c('Çıkış saati','Leaving at')} class="girdi" type="time" step="300" value=${f.cikis} onInput=${(e) => s('cikis')(e.target.value)} /><//>
+          <${Alan} etiket=${c('Dönüş saati', 'Back at')}><input aria-label=${c('Dönüş saati','Back at')} class="girdi" type="time" step="300" value=${f.donus} onInput=${(e) => s('donus')(e.target.value)} /><//>
+        </div>
+        <div class=${'pn-hesap' + (denendi && (hata.saat || hata.gun) ? ' hata' : '')}>
+          <b>${saat && !hata.saat ? cm('{0} saat izin', '{0} hours of leave', P.saatYazi(saat)) : hata.saat || c('Saatleri seçince süre hesaplanır', 'Pick the times to count the hours')}</b>
+          <span>${c('Hastane randevusu, vizite gibi gün içindeki kısa çıkışlar için. Yoklama’da gün çalışılmış sayılır, izin saati ayrıca yazılır.', 'For short absences during the day such as a hospital appointment. Attendance counts the day as worked and notes the hours.')}</span>
+        </div>` : html`<div class="pn-yanyana">
           <${Alan} etiket=${c('Başlangıç', 'From')} hata=${denendi && hata.bas}><input aria-label=${c('Başlangıç','From')} class="girdi" type="date" value=${f.bas} min=${bugun()} onInput=${(e) => s('bas')(e.target.value)} /><//>
           <${Alan} etiket=${c('Bitiş', 'To')} hata=${denendi && hata.bit}><input aria-label=${c('Bitiş','To')} class="girdi" type="date" value=${f.bit} min=${f.bas || bugun()} onInput=${(e) => s('bit')(e.target.value)} /><//>
         </div>
@@ -175,7 +194,7 @@
           ${f.izinTur === 'yillik' && durum && html`<span>${cm('Yıllık izin hakkınız: {0} gün · kalan {1}', 'Annual leave: {0} days · {1} left', durum.hak, durum.kalan - durum.bekleyen)}${f.bas && gun ? cm(' → bu talepten sonra {0}', ' → {0} after this request', durum.kalan - durum.bekleyen - gun) : ''}</span>`}
           ${f.izinTur === 'yillik' && durum && durum.kalan - durum.bekleyen - gun < 0 && html`<span class="kirmizi">${c('Hakkınızdan fazla gün istiyorsunuz; yönetim ayrıca değerlendirir.', 'This exceeds your entitlement; management will review it.')}</span>`}
         </div>
-        <${Alan} etiket=${c('İşbaşı tarihi', 'Return to work')}><input aria-label=${c('İşbaşı tarihi','Return to work')} class="girdi" type="date" value=${f.isbasi} min=${f.bit ? P.gunEkle(f.bit,1) : bugun()} required onInput=${(e)=>s('isbasi')(e.target.value)} /><//>
+        <${Alan} etiket=${c('İşbaşı tarihi', 'Return to work')}><input aria-label=${c('İşbaşı tarihi','Return to work')} class="girdi" type="date" value=${f.isbasi} min=${f.bit ? P.gunEkle(f.bit,1) : bugun()} required onInput=${(e)=>s('isbasi')(e.target.value)} /><//>`}
         <${Alan} etiket=${c('Açıklama', 'Note')}><textarea aria-label=${c('Açıklama','Note')} class="girdi" rows="3" maxLength="300" required value=${f.aciklama} onInput=${(e) => s('aciklama')(e.target.value)} /><//>
         ${denendi && eksikler.length>0 && html`<div class="uyari-kutu" role="alert">${c('Eksik veya geçersiz bilgiler', 'Missing or invalid details')}: ${eksikler.map((x)=>NT.dil.t(x)).join(', ')}</div>`}
         ${f.izinTur === 'raporlu' && html`<div class="pn-gizli-ek"><${BelgeKutusu} foto kameraVeGaleri gizli talep kilitli=${gonderim.bekliyor} yuklemeDegis=${setFotoYukleniyor}
@@ -472,7 +491,9 @@
     const tur = P.talepTuru(t.tur);
     const yonetimde = YONETIM;
     const ozet = [[c('Numara', 'No'), t.no], [c('Tarih', 'Date'), tarihYaz(t.tarih)], yonetimde && [c('Kişi', 'Person'), t.sahip]].filter(Boolean);
-    const alanlar = t.tur === 'izin' ? [[c('İzin türü', 'Leave type'), adi(P.izinTuru(t.izinTur))], [c('Tarihler', 'Dates'), t.bas === t.bit ? tarihYaz(t.bas) : `${tarihYaz(t.bas)} – ${tarihYaz(t.bit)}`], [c('Gün', 'Days'), t.gun], [c('Açıklama', 'Note'), t.aciklama]]
+    const alanlar = t.tur === 'izin' && t.izinTur === 'saatlik' ? [[c('İzin türü', 'Leave type'), adi(P.izinTuru(t.izinTur))], [c('Tarih', 'Date'), tarihYaz(t.bas)],
+        [c('Saat', 'Time'), `${t.cikis} – ${t.donus}`], [c('Süre', 'Duration'), cm('{0} saat', '{0} hours', P.saatYazi(t.saat))], [c('Açıklama', 'Note'), t.aciklama]]
+      : t.tur === 'izin' ? [[c('İzin türü', 'Leave type'), adi(P.izinTuru(t.izinTur))], [c('Tarihler', 'Dates'), t.bas === t.bit ? tarihYaz(t.bas) : `${tarihYaz(t.bas)} – ${tarihYaz(t.bit)}`], [c('Gün', 'Days'), t.gun], [c('Açıklama', 'Note'), t.aciklama]]
       : t.tur === 'malzeme' ? [[c('Malzemeler', 'Items'), html`<${MalzemeKalemleri} t=${t} />`, true], [c('Neden', 'Reason'), t.neden], [c('Acil', 'Urgent'), t.acil ? c('Evet', 'Yes') : '']]
       : t.tur === 'numune' ? [[c('Stok durumu', 'Stock status'), adi(P.stokTuru(t.stokTur))], [c('Açıklama', 'Description'), t.aciklama, true]]
       : t.tur === 'diger' ? [[c('Konu', 'Subject'), t.konu], [c('Açıklama', 'Description'), t.aciklama, true], [c('Acil', 'Urgent'), t.acil ? c('Evet', 'Yes') : '']]
