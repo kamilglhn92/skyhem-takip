@@ -240,7 +240,6 @@
     if (s.geriAlinan?.has(o.id)) return 'Bu işlem zaten geri alındı.';
     if (!geriAlinabilirTurler.includes(o.tip)) return 'Bu işlem türü geri alınamaz.';
     if (o.emir || o.siparis) return 'Siparişe bağlı dolum geri alınamaz; Satış Takip’ten düzeltin.';
-    if (o.tip === 'sayim' && o.oncekiPartiler) return 'Batch düzeltmesi içeren sayım geri alınamaz; yeni bir sayım düzeltmesi girin.';
     const anahtarlar = new Set(olayAnahtarlari(o));
     const sonraki = tum.slice(i + 1).find((h) => h.tip !== 'geri_al' && !s.geriAlinan?.has(h.id) && olayAnahtarlari(h).some((a) => anahtarlar.has(a)));
     if (sonraki) return 'Bu işlemden sonra aynı kaynak veya ambalajla başka işlem yapılmış. Önce sonraki işlemi geri alın.';
