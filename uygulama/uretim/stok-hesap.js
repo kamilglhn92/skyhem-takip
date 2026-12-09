@@ -80,8 +80,9 @@
        Böylece aynı konumdaki kirli ambalajın bir kısmı yıkanıp bir kısmı atığa ayrılabilir. */
     function kirliDus(ambalaj, konum, adet, grup) {
       const x = kirli.get(ambalaj + ':' + konum);
-      if (!x) return;
+      if (!x) return [];
       x.adet -= adet;
+      const giden = [];
       let kalan = adet;
       const sirayla = grup == null ? x.notlar : [...x.notlar.filter((n) => n.neden === grup), ...x.notlar.filter((n) => n.neden !== grup)];
       for (const n of sirayla) {
@@ -89,9 +90,34 @@
         const d = Math.min(n.adet, kalan);
         n.adet -= d;
         kalan -= d;
+        giden.push({ ...n, adet: d });
       }
       x.notlar = x.notlar.filter((n) => n.adet > 0);
       if (x.adet <= 0) kirli.delete(x.id);
+      return giden;
+    }
+    /* Konum değiştir (2.8, Kamil 09.12): numaralı kaplarda (isotank, dolu IBC/varil) yalnız konum değişir; boş/kirli IBC ve varil
+       adetleri eski konumdan düşüp yenisine eklenir, kirli notları da birlikte taşınır. Miktar ve batch değişmez. */
+    function tasi(h) {
+      if (h.numaralar) {
+        for (const no of h.numaralar) {
+          if (h.ambalaj === 'İsotank') {
+            const id = tankId(no);
+            const k = kaynaklar.get(id);
+            if (k) k.konum = h.konum;
+            const t = bos.get(id);
+            if (t) t.konum = h.konum;
+          } else {
+            const i = ibcler.get(kod(no));
+            if (i) i.konum = h.konum;
+          }
+        }
+      } else if (h.durum === 'kirli') {
+        for (const n of kirliDus(h.ambalaj, h.nereden, h.adet)) kirliEkle(h.ambalaj, h.konum, n.adet, n);
+      } else {
+        bosAdetEkle(h.ambalaj, h.nereden, -h.adet);
+        bosAdetEkle(h.ambalaj, h.konum, h.adet);
+      }
     }
     const tumHareketler = [...depo.kayitlar('stok'), ...depo.kayitlar('bosAmbalaj'), ...depo.kayitlar('bosTemizlik')].sort((a, b) => a._olusturma - b._olusturma);
     const geriAlinan = new Map();
@@ -127,6 +153,7 @@
         }
         continue;
       }
+      if (h.tip === 'tasi') { tasi(h); continue; }
       if (h.tip === 'bos_giris') {
         if (h.ambalaj === 'İsotank') {
           for (const no of h.numaralar) bos.set(tankId(no), { no, ambalaj: h.ambalaj, konum: h.konum || '', adet: 1 });
@@ -246,10 +273,33 @@
     return '';
   }
 
+  function tasimaSorunu(s, h) {
+    if (!['İsotank', 'IBC', 'Varil'].includes(h.ambalaj)) return 'Ambalaj türünü seçin.';
+    if (!konumlar.includes(h.konum)) return 'Yeni konumu seçin.';
+    if (String(h.not ?? '').length > 200) return 'Açıklama en fazla 200 karakter olabilir.';
+    if (h.numaralar != null) {
+      if (!Array.isArray(h.numaralar) || !h.numaralar.length || h.numaralar.length > 100 || h.numaralar.some((no) => !kod(no) || kod(no).length > 40)) {
+        return 'Taşınacak kapları seçin.';
+      }
+      if (h.ambalaj === 'İsotank') {
+        if (h.numaralar.map(tankId).some((id) => !s.kaynaklar.has(id) && !s.bos.has(id) && !s.kirli.has(id))) return 'Bu isotank stokta yok.';
+      } else if (h.numaralar.some((no) => { const i = s.ibcler.get(kod(no)); return !i || i.durum === 'sevk' || (i.ambalaj || 'IBC') !== h.ambalaj; })) {
+        return 'Bu ambalaj dolu stokta yok.';
+      }
+      return '';
+    }
+    if (h.ambalaj === 'İsotank' || !['temiz', 'kirli'].includes(h.durum) || !konumlar.includes(h.nereden) || h.nereden === h.konum
+      || !Number.isSafeInteger(h.adet) || h.adet <= 0 || h.adet > 999999) return 'Adet, mevcut ve yeni konumu kontrol edin.';
+    if (((h.durum === 'kirli' ? s.kirli : s.bos).get(h.ambalaj + ':' + h.nereden)?.adet || 0) < h.adet) {
+      return h.durum === 'kirli' ? 'Bu konumda o kadar kirli ambalaj yok.' : 'Bu konumda o kadar temiz boş ambalaj yok.';
+    }
+    return '';
+  }
   function dogrula(s, h) {
     if (h.tip === 'geri_al') return geriAlSorunu(s, h.olay);
     const k = s.kaynaklar.get(h.kaynak);
     if (!/^\d{4}-\d\d-\d\d$/.test(h.tarih)) return 'Fiili tarihi girin.';
+    if (h.tip === 'tasi') return tasimaSorunu(s, h);
     if (h.tip === 'bos_giris') {
       if (['Varil', 'IBC'].includes(h.ambalaj)) {
         return konumlar.includes(h.konum) && Number.isSafeInteger(h.adet) && h.adet > 0 && h.adet <= 2147483647 && !h.numaralar

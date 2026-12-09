@@ -423,7 +423,7 @@
               : ozetAl(m, o.d).map((s, i) => html`<span class=${i ? 'soluk' : ''}>${cevir(s)}</span>`)}
           <//>`;
         })}</div>
-        <p class="pt-not">${cevir('Sistemler birbirinden bağımsızdır; her birinin kayıtları ayrı tutulur. Ad ve erişim kodu hepsinde ortaktır.', 'Each tracker has its own records. Your name and access code are shared across trackers.')}${window.NT_SURUM_AKTIF ? ` · ${cevir('Program sürümü')} ${NT.c.surumYaz(window.NT_SURUM_AKTIF.surum)}` : ''}</p>
+        <p class="pt-not">${cevir('Tek hesapla bütün sistemlere girersiniz: ad soyad ve şifreniz her yerde geçerlidir, yalnız yetkili olduğunuz sistemleri görürsünüz. Kayıtlar bulutta tutulur, bütün cihazlarda eşitlenir.', 'One account for every tracker: sign in with your name and password, and you see only the trackers you are authorised for. Records are kept in the cloud and sync across all devices.')}${window.NT_SURUM_AKTIF ? ` · ${cevir('Program sürümü')} ${NT.c.surumYaz(window.NT_SURUM_AKTIF.surum)}` : ''}</p>
       </main>
       ${yeniDuyuru && html`<${DuyuruFormu} depo=${duyuruDeposu} kapat=${() => setYeniDuyuru(false)} />`}
     </div>`;

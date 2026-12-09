@@ -460,7 +460,8 @@
       K.excel(`${p.ad.replace(/[^\w]+/g, '-')}-uretim-${bugun()}.xlsx`, { sayfa: p.ad.replace('#', ''), renkli: true, baslik: [c('Form', 'Form'), c('Tablo', 'Table'), c('Tarih', 'Date'), c('Değerler →', 'Values →')], sutunlar: [{ genislik: 30 }, { genislik: 24 }, { genislik: 12 }], satirlar });
     };
     return html`<${Modal} genis baslik=${`${p.ad} · ${p.urun || c('Ürün yok', 'No product')}`} kapat=${kapat} sag=${p.eksikFormlar.length ? html`<span class="rozet kritik">${m('{0} form eksik', '{0} forms missing', p.eksikFormlar.length)}</span>` : html`<span class="rozet iyi">${c('Formlar tam', 'Forms complete')}</span>`}
-      alt=${html`<div class="sol"><button class="d" onClick=${excel}><${Ikon} ad="indir" />${c('Excel', 'Excel')}</button></div><button class="d ana-d" onClick=${kapat}>${c('Kapat', 'Close')}</button>`}>
+      alt=${html`<div class="sol"><button class="d" onClick=${excel}><${Ikon} ad="indir" />${c('Excel', 'Excel')}</button>
+        ${partiIziAcik() && html`<button class="d" onClick=${() => { kapat(); location.hash = '#/partiler/iz?bul=' + encodeURIComponent(p.ad); }}><${Ikon} ad="dolum" />${c('Parti izinde göster', 'Show in batch trace')}</button>`}</div><button class="d ana-d" onClick=${kapat}>${c('Kapat', 'Close')}</button>`}>
       <div class="modal-ic ur-parti">
         <div class="ur-parti-ozet">${[[c('Tarih', 'Date'), p.bas ? (p.bas === p.bit ? tarihYaz(p.bas) : `${tarihYaz(p.bas)} – ${tarihYaz(p.bit)}`) : '—'], [c('Reaktör', 'Reactor'), yaz(p.reaktor)], [c('Miktar', 'Quantity'), p.miktar ? `${Number(p.miktar).toLocaleString(NT.dil.yerel())} kg` : '—'],
           [c('Asit', 'Acid'), yaz(p.asit)], [c('Viskozite', 'Viscosity'), yaz(p.viskozite)], [c('Uyarı', 'Warnings'), p.uyari]].map(([a, v]) => html`<div><small>${a}</small><b>${v}</b></div>`)}</div>
@@ -599,11 +600,28 @@
       </div>`;
   }
 
+  /* Partiler iki görünümdür: parti kartları (FR-011/FR-035) ve Parti izi (#/partiler/iz, akış haritası; parti-iz-ekran.js). */
+  /* Kamil kararı (09.12.2026): Parti izini yalnız Kamil (sistem mimarı), Farukcan ve Baturhan (onay yetkilisi) görür.
+     Canlıda hesabın mimar/onay bilgisine, sunumda kullanıcı adına bakılır. Ekran kısıtıdır; stok ve satış verisinin okuma yetkisi sunucuda değişmez. */
+  const partiIziAcik = () => b.hesap ? !!(b.hesap.mimar || b.hesap.onay)
+    : ['kamil', 'farukcan', 'baturhan'].includes(NT.c.kucuk(String(b.kullanici || '').trim().split(/\s+/)[0]));
+  const izAdresi = () => { const x = /^#\/partiler\/iz(?:\?bul=(.*))?$/.exec(location.hash); return x ? { bul: decodeURIComponent(x[1] || '') } : null; };
   function Partiler() {
     const d = depo();
     const [q, setQ] = useState('');
-    const liste = U.partiler(d).filter((p) => ara(`${p.ad} ${p.urun} ${p.reaktor}`, q));
+    const izAdresiYetkili = () => (partiIziAcik() ? izAdresi() : null);
+    const [iz, setIz] = useState(izAdresiYetkili);
+    useEffect(() => { const f = () => setIz(izAdresiYetkili()); window.addEventListener('hashchange', f); return () => window.removeEventListener('hashchange', f); }, []);
+    const tum = U.partiler(d);
+    const liste = tum.filter((p) => ara(`${p.ad} ${p.urun} ${p.reaktor}`, q));
+    const gorunumSec = (g) => { history.replaceState(null, '', g === 'iz' ? '#/partiler/iz' : '#/partiler'); setIz(g === 'iz' ? { bul: '' } : null); };
+    const cipler = partiIziAcik() && html`<${K.Cipler} secenekler=${[['kart', c('Parti kartları', 'Batch cards'), tum.length], ['iz', c('Parti izi', 'Batch trace')]]} deger=${iz ? 'iz' : 'kart'} degis=${gorunumSec} />`;
+    if (iz) {
+      return html`<${K.Selam} baslik=${c('Partiler', 'Batches')}>${c('Parti izi: CTO hammadde isotankından reaktördeki partiye, son ürün isotankına, IBC/varile ve sevkiyata uzanan zincir. Bir kutuya tıklayınca bağlı yol yanar.', 'Batch trace: from the CTO isotank to the batch, product isotank, IBCs/drums and shipment. Click a box to light up its path.')}<//>
+        ${cipler}<${NT.partiIzEkrani} key=${iz.bul} bul=${iz.bul} />`;
+    }
     return html`<${K.Selam} baslik=${c('Partiler', 'Batches')} sag=${html`<a class="d ana-d" href="#/grafikler/karsilastir"><${Ikon} ad="grafik" />${c('Partileri karşılaştır', 'Compare batches')}</a>`}>${c('Her parti, FR-011 ve FR-035 kayıtlarından derlenir. Karta tıklayınca parti dosyası açılır.', 'Each batch is compiled from FR-011 and FR-035 records. Click a card for the batch file.')}<//>
+      ${cipler}
       <div class="tz-cipler"><input class="girdi" style="max-width:260px;border-radius:99px" placeholder=${c('Parti, ürün…', 'Batch, product…')} value=${q} onInput=${(e) => setQ(e.target.value)} /></div>
       ${liste.length ? html`<div class="ur-parti-kartlar">${liste.map((p) => html`<button class="ur-parti-kart" onClick=${() => partiAc(p.ad)}>
         <span class="bas"><b>${p.ad}</b>${p.eksikFormlar.length ? html`<span class="rozet kritik">${m('{0} eksik', '{0} missing', p.eksikFormlar.length)}</span>` : html`<span class="rozet iyi">${c('Tam', 'Complete')}</span>`}</span>
