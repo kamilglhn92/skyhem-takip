@@ -82,9 +82,22 @@
     const pay = bos ? Math.max(0, net - yazilan) / bos : 0;
     return l.map((p) => ({ parti: String(p.parti).trim(), net: sayi(p.kg) > 0 ? sayi(p.kg) : pay }));
   }
+  /* Stoktan hazırlanan siparişte (2.9) kalemde parti yazılmaz; partiler sevk edilen ambalajların batch'lerinden okunur. */
+  const batchGoster = (p) => String(p ?? '').replace(/^BATCH #/, 'Batch #');
+  function stokPartileri(s, k) {
+    if (!s || k.parti || karisimMi(k) || (s.kalemler || []).length !== 1 || !(s.sevkAmbalajlari || []).length) return null;
+    const m = new Map();
+    for (const a of s.sevkAmbalajlari) {
+      const parti = (a.partiler || []).map(batchGoster).join(' + ');
+      m.set(parti, (m.get(parti) || 0) + sayi(a.gram) / 1000);
+    }
+    return [...m.entries()].map(([parti, net]) => ({ parti, net }));
+  }
   const karisimAdi = (karisim) => karisim.map((p) => String(p.parti || '').trim()).filter(Boolean).join(' + ');
   /* Partinin yazılışı; kgIle: karışımda her partinin kg'ı da yazılır. */
-  const partiYazi = (k, kgIle) => (karisimMi(k)
+  const partiYazi = (k, kgIle, s) => (stokPartileri(s, k)
+    ? stokPartileri(s, k).map((p) => (kgIle ? `${p.parti} (${Math.round(p.net).toLocaleString(NT.dil?.yerel() ?? 'tr-TR')} kg)` : p.parti)).join(' + ')
+    : karisimMi(k)
     ? kalemPartileri(k).map((p) => (kgIle ? `${p.parti} (${Math.round(p.net).toLocaleString(NT.dil?.yerel() ?? 'tr-TR')} kg)` : p.parti)).join(' + ')
     : k.parti || '');
   /* Hatırlatma yalnızca araç yola çıkarken / çıktıktan sonra yapılır; siparişte belgeler henüz olmaz. */
@@ -145,7 +158,7 @@
       if (s.iptal) continue;
       for (const k of s.kalemler || []) {
         if (!k.urun) continue;
-        for (const p of kalemPartileri(k)) {
+        for (const p of stokPartileri(s, k) || kalemPartileri(k)) {
           const x = al(k.urun, p.parti);
           if (satildi(s)) { x.satilan += p.net; x.sevkler.add(s.id); x.musteriler.add(s.firma); if (sevkTarihi(s) > x.son) x.son = sevkTarihi(s); }
           else x.rezerve += p.net;
@@ -209,5 +222,5 @@
   }
 
   NT.satis = { DURUMLAR, AMBALAJLAR, URUNLER, PARA, satildi, aktif, kalemNet, BELGELER, belgeVar, eksikler, belgeZamani, yurtdisi, eskiCoa, kalemCoaVar, kalemAdi,
-    karisimMi, kalemPartileri, karisimAdi, partiYazi, sevkNet, sevkTarihi, tutar, musteriBul, musteriOnerileri, musteriIslemleri, daraOner, urunler, partiler, partiNo, raporSatirlari, aylik, musteriPayi, ozet, dikkat, adNormal: ad };
+    karisimMi, kalemPartileri, stokPartileri, karisimAdi, partiYazi, sevkNet, sevkTarihi, tutar, musteriBul, musteriOnerileri, musteriIslemleri, daraOner, urunler, partiler, partiNo, raporSatirlari, aylik, musteriPayi, ozet, dikkat, adNormal: ad };
 })(typeof window !== 'undefined' ? window : globalThis);

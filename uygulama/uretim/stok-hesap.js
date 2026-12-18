@@ -206,6 +206,13 @@
       } else if (h.tip === 'ibc_tamamla' || h.tip === 'ibc_numune') {
         const kaynakIbc = ibcler.get(kod(h.kaynakIbc));
         const kaynak = kaynakIbc || k;
+        /* IBC'ye aktar (2.9, Kamil 18.12): hedef yeni bir IBC olabilir. Boş temiz IBC stoğundan bir adet düşer,
+           numara dolu stoğa kaynağın ürünüyle girer; miktar ve batch aşağıdaki ortak tamamlama adımıyla eklenir. */
+        if (h.tip === 'ibc_tamamla' && h.hedefYeni && kaynak) {
+          if (h.bosKonum != null) bosAdetEkle('IBC', h.bosKonum, -1);
+          ibcler.set(kod(h.hedefIbc), { no: kod(h.hedefIbc), gram: 0, konum: h.konum || '', ambalaj: 'IBC', urun: kaynak.urun, kaynak: kaynakIbc?.no || k?.yer || '',
+            kaynakId: kaynakIbc ? '' : k?.id || '', kaynakTur: kaynakIbc ? 'ibc' : k?.tur || '', partiler: [], tarih: h.tarih, durum: 'serbest', siparis: '', girisler: [] });
+        }
         const hedef = h.tip === 'ibc_tamamla' ? ibcler.get(kod(h.hedefIbc)) : null;
         if (kaynak && (h.tip === 'ibc_numune' || hedef)) {
           const partiler = h.stokPartileri || (kaynakIbc ? kaynakIbc.partiler : [...k.partiler.keys()]);
@@ -213,7 +220,10 @@
           if (hedef) {
             hedef.gram += h.gram;
             hedef.partiler = [...new Set([...(hedef.partiler || []), ...partiler].map(kod))];
-            hedef.girisler.push({ kaynak: h.kaynakAdi || kaynakIbc?.no || k?.yer, kaynakId: kaynakIbc ? '' : k.id, gram: h.gram, partiler, tarih: h.tarih });
+            /* Karışım ayrıntısı: IBC'den gelen payda kaynak IBC'nin kendi kökeni (dolduğu isotank/üretim) de saklanır. */
+            const koken = kaynakIbc ? [...new Set((kaynakIbc.girisler?.length ? kaynakIbc.girisler.map((x) => x.kaynak) : [kaynakIbc.kaynak]).filter(Boolean))] : [];
+            hedef.girisler.push({ kaynak: h.kaynakAdi || kaynakIbc?.no || k?.yer, kaynakId: kaynakIbc ? '' : k.id, kaynakIbc: kaynakIbc ? kaynakIbc.no : '', koken,
+              gram: h.gram, partiler, tarih: h.tarih });
           }
           if (kaynakIbc?.gram === 0) {
             ibcler.delete(kaynakIbc.no);
@@ -236,7 +246,12 @@
           ibcler.set(i.no, { ...i, konum: h.konum || '', ambalaj: 'Varil', urun: kb?.urun || h.urun || '', kaynak: kb?.no || kod(h.kaynakIbc), kaynakTur: 'ibc',
             partiler: kb ? [...kb.partiler] : (h.stokPartileri || []), tarih: h.tarih, durum: 'serbest', siparis: '' });
         }
-      } else for (const no of h.numaralar) {
+      } else if (h.tip === 'tank_sevk') {
+        // 2.9 Satış'tan isotank/dökme sevki: isotank kaleminde tank malla gider (depoda boş tank kalmaz), dökmede kantar kadar düşer.
+        if (!k) continue;
+        k.gram -= h.gram;
+        if (h.tankGitti) kaynaklar.delete(h.kaynak);
+      } else for (const no of h.numaralar || []) {
         const i = ibcler.get(no);
         if (!i) continue;
         i.durum = h.tip === 'sevk' ? 'sevk' : h.tip === 'ayir' ? 'ayrildi' : 'serbest';
@@ -357,13 +372,22 @@
     }
     if (h.tip === 'ibc_tamamla' || h.tip === 'ibc_numune') {
       const ibc = s.ibcler.get(kod(h.kaynakIbc));
-      const hedef = s.ibcler.get(kod(h.hedefIbc));
+      const yeni = h.tip === 'ibc_tamamla' && h.hedefYeni === true;
+      const hedef = yeni ? null : s.ibcler.get(kod(h.hedefIbc));
       const kaynak = ibc || k;
+      /* 2.9: IBC'den IBC'ye aktarımda kaynak dolu IBC de olabilir; numune yalnız açık IBC'den çıkar. */
+      const kaynakIbcUygun = !!ibc && ibc.ambalaj === 'IBC' && ibc.durum === 'serbest' && (h.tip === 'ibc_tamamla' || acikIbc(ibc));
       if (!kaynak || !pozitif(h.gram) || h.gram > kaynak.gram ||
-          (h.kaynakIbc ? !acikIbc(ibc) || h.kaynak : k.tur !== 'isotank' || k.cins !== 'urun')) {
+          (h.kaynakIbc ? !kaynakIbcUygun || h.kaynak : k.tur !== 'isotank' || k.cins !== 'urun')) {
         return 'Açık IBC’yi veya kaynak bakiyesini kontrol edin.';
       }
-      if (h.tip === 'ibc_tamamla' && (!acikAmbalaj(hedef) || hedef === kaynak || urunKod(hedef.urun) !== urunKod(kaynak.urun)
+      if (yeni) {
+        const no = kod(h.hedefIbc);
+        if (!ibc || (h.elleEmir && !Number.isInteger(h.adim))) return 'Yeni IBC’ye yalnız bir IBC’den aktarılır.';
+        if (!no || no.length > 40 || no === ibc.no || kullanimda(s, [no]).length) return 'Yeni IBC numarası dolu stokta zaten var.';
+        if (!konumlar.includes(h.konum)) return 'Yeni IBC’nin konumunu seçin.';
+        if ((s.bos.get('IBC:' + h.bosKonum)?.adet || 0) < 1) return 'Seçilen konumda boş IBC yok.';
+      } else if (h.tip === 'ibc_tamamla' && (!acikAmbalaj(hedef) || hedef === kaynak || urunKod(hedef.urun) !== urunKod(kaynak.urun)
           || !pozitif(hedef.gram + h.gram))) return 'Aynı üründeki açık ambalajı ve aktarılan net kg değerini kontrol edin.';
       if (h.tip === 'ibc_numune' && !ibc) return 'Numune için açık bir IBC seçin.';
       if (ibc && h.gram === ibc.gram && !konumlar.includes(h.bosIbcKonum)) return 'Boşalan IBC’nin konumunu seçin.';

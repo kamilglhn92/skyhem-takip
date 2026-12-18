@@ -161,6 +161,40 @@
   };
   NT.oturum = oturum;
 
+  /* Sunucu reddini kullanıcıya "neden + ne yapmalı" diye çevirir (Kamil kuralı 18.12: her işlemde yönlendirici mesaj).
+     SQL kalıbı: raise exception 'neden' using hint = 'ne yapmalı';  → e.message = neden, e.ipucu = ne yapmalı.
+     Gövde kesilmez: eskiden ilk 200 karakter tutulduğu için uzun mesajlarda JSON bozuluyor, ekranda "Sunucu hatası (400)" kalıyordu.
+     Ad (name) değerleri eskisiyle aynı kalır: KodHatasi (oturum/yetki), SunucuHatasi (diğerleri); kullanıcıya dönük ret ayrıca red: true taşır. */
+  const dilde = (tr, en, ru) => NT.dil?.t ? NT.dil.t(tr, en, ru) : tr;
+  function sunucuHatasi(durum, metin) {
+    let j = null;
+    try { j = JSON.parse(metin); } catch { /* düz metin gövde */ }
+    const kod = String(j?.code || '');
+    const detay = String(metin || '').slice(0, 4000);
+    const ipucu = typeof j?.hint === 'string' && j.hint.trim() ? j.hint.trim() : undefined;
+    if (durum === 401 || /^PGRST30/.test(kod)) {
+      return Object.assign(hataYap(oturum.var() ? 'Oturumunuz kabul edilmedi; yeniden giriş yapın.' : 'Erişim kodu kabul edilmedi.', 'KodHatasi', detay), {
+        ipucu: oturum.var() ? dilde('Oturumun süresi dolmuş olabilir. Çıkış yapıp adınız ve şifrenizle yeniden girin.', 'Your session may have expired. Sign out and sign in again with your name and password.', 'Возможно, сеанс истёк. Выйдите и войдите снова с именем и паролем.') : undefined,
+      });
+    }
+    if (durum === 403 || kod === '42501' || /row-level security/.test(metin)) {
+      if (!oturum.var()) return hataYap('Erişim kodu kabul edilmedi.', 'KodHatasi', detay);
+      // Oturum geçerli: sorun girişte değil yetkide. Kullanıcıyı yeniden girişe yollamak işe yaramaz.
+      return Object.assign(hataYap(dilde('Sunucu bu işlemi yetki kuralları nedeniyle kabul etmedi.', 'The server refused this action under its permission rules.', 'Сервер отклонил действие по правилам доступа.'), 'KodHatasi', detay), {
+        yetki: true, red: true,
+        ipucu: ipucu || dilde('Formdaki bilgiler duruyor. Sayfayı yenileyip tekrar deneyin; yine olmazsa hesabınızın bu işlem için yetkisi yoktur, yetki için Kamil’e başvurun.', 'Your entries are kept. Refresh the page and try again; if it still fails, your account is not permitted to do this. Ask Kamil for access.', 'Введённые данные сохранены. Обновите страницу и повторите; если не помогает, у вашей учётной записи нет прав на это действие. Обратитесь к Kamil за доступом.'),
+      });
+    }
+    // raise exception (P0001), uygulamanın kendi hata kodları (PZ…) ve geçersiz değer (22023): mesaj kullanıcı içindir.
+    if (j?.message && (kod === 'P0001' || /^P[Z0-9]/.test(kod) || kod === '22023')) {
+      return Object.assign(hataYap(String(j.message), 'SunucuHatasi', detay), { red: true, ipucu });
+    }
+    return Object.assign(hataYap(dilde('Sunucu işlemi tamamlayamadı.', 'The server could not complete the action.', 'Сервер не смог выполнить действие.'), 'SunucuHatasi', detay), {
+      durum,
+      ipucu: dilde('Bilgiler kaydedilmedi. Sayfayı yenileyip tekrar deneyin; sürerse ekranın görüntüsünü Kamil’e iletin.', 'Nothing was saved. Refresh the page and try again; if it continues, send a screenshot to Kamil.', 'Ничего не сохранено. Обновите страницу и повторите; если ошибка повторяется, отправьте снимок экрана Kamil.'),
+    });
+  }
+
   async function istek(kod, yol, { method = 'GET', govde, prefer, sure = 20000 } = {}) {
     const belirtec = await oturum.belirtec();
     if (!belirtec) throw hataYap('Oturum kapanmış. Yeniden giriş yapın.', 'KodHatasi');
@@ -186,13 +220,7 @@
     } finally {
       clearTimeout(z);
     }
-    if (!r.ok) {
-      const metin = await r.text().catch(() => '');
-      if (r.status === 401 || r.status === 403 || /row-level security/.test(metin)) {
-        throw hataYap(oturum.var() ? 'Oturumunuz kabul edilmedi; yeniden giriş yapın.' : 'Erişim kodu kabul edilmedi.', 'KodHatasi', metin.slice(0, 200));
-      }
-      throw hataYap(`Sunucu hatası (${r.status}).`, 'SunucuHatasi', metin.slice(0, 200));
-    }
+    if (!r.ok) throw sunucuHatasi(r.status, await r.text().catch(() => ''));
     if (r.status === 201 || r.status === 204) return null;
     return r.json();
   }
@@ -208,6 +236,15 @@
       r.onload = () => ok(String(r.result).split(',')[1] || '');
       r.onerror = () => red(r.error);
       r.readAsDataURL(dosya);
+    });
+  }
+
+  /* Bağlantı ya da bekleyen gönderim yüzünden yapılamayan işlem: neden + ne yapmalı (2.9). */
+  function baglantiGerek(depo, neden) {
+    return Object.assign(new Error(neden), {
+      ipucu: !depo.cevrimici
+        ? dilde('İnternet bağlantısını kontrol edip tekrar deneyin; formdaki bilgiler duruyor.', 'Check the internet connection and try again; your entries are still in the form.', 'Проверьте подключение к интернету и повторите; введённые данные сохранились в форме.')
+        : dilde('Önce bekleyen değişiklikler gönderilmeli; birkaç saniye sonra tekrar deneyin. Sürerse ekranın görüntüsünü Kamil’e iletin.', 'Pending changes must be sent first; try again in a few seconds. If it persists, send a screenshot to Kamil.', 'Сначала нужно отправить ожидающие изменения; повторите через несколько секунд. Если не помогает, отправьте снимок экрана Камилю.'),
     });
   }
 
@@ -243,24 +280,64 @@
       return { yeni: false };
     }
 
+    /* Kuralla reddedilen (P0001/PZ, yetki değil) — bağlantı beklemek çözmez. */
+    static kuralReddi(e) { return !!(e && e.red && !e.yetki); }
+
+    async partiGonder(parti) {
+      const satirlar = parti.map((e) => Object.fromEntries(ALANLAR.map((a) => [a, e[a] ?? null])));
+      if (this.okumaTablosu === 'numune_personel_olaylari') {
+        await this.rpc('numune_personel_gonder', { hareketler: satirlar });
+      } else await this.kilit(() => istek(this.kod, `${this.tablo}?on_conflict=id`, {
+        method: 'POST', govde: satirlar, prefer: 'resolution=ignore-duplicates,return=minimal', sure: 60000,
+      }));
+    }
+
+    /* Toplu gönderim kuralla reddedildi: olayları tek tek gönderip reddedileni bul; onu kuyruktan ve ekrandan
+       çıkar, kullanıcıya nedenini ve ne yapacağını söyle. Kalanlar gönderilmeye devam eder (Kamil kararı 18.12). */
+    async reddedilenleriAyikla(parti) {
+      const reddedilen = [];
+      try {
+        for (const e of parti) {
+          try { await this.partiGonder([e]); } catch (h) {
+            if (!BulutDepo.kuralReddi(h)) throw h;
+            reddedilen.push(h);
+            this.olaylar.delete(e.id);
+          }
+          this.bekleyen = this.bekleyen.filter((x) => x.id !== e.id);
+          this.bekleyenKaydet(this.bekleyen);
+        }
+      } finally {
+        if (reddedilen.length) {
+          this.yenidenHesapla();
+          const h = reddedilen[0];
+          const metin = [reddedilen.length > 1
+            ? NT.dil?.m ? NT.dil.m('Sunucu {0} değişikliği kabul etmedi; ekrandan geri alındı.', reddedilen.length) : `Sunucu ${reddedilen.length} değişikliği kabul etmedi; ekrandan geri alındı.`
+            : dilde('Sunucu bir değişikliği kabul etmedi; ekrandan geri alındı.', 'The server rejected a change; it was undone on screen.', 'Сервер отклонил изменение; оно отменено на экране.'), h.message].filter(Boolean).join(' ');
+          const ipucu = h.ipucu || dilde('Ekrandaki güncel bilgilere göre işlemi yeniden yapın.', 'Redo the action based on the current figures on screen.', 'Повторите действие по актуальным данным на экране.');
+          this.sonRed = { metin, ipucu, zaman: Date.now() };
+          console.warn('Reddedilen olaylar', reddedilen.map((x) => x.detay));
+          NT.ui?.bildir?.(metin, { tur: 'hata', ipucu });
+        }
+      }
+    }
+
     async gonder() {
       if (this.gonderiliyor || !this.bekleyen.length) return;
       this.gonderiliyor = true;
       try {
         while (this.bekleyen.length) {
           const parti = this.bekleyen.slice(0, 500);
-          const satirlar = parti.map((e) => Object.fromEntries(ALANLAR.map((a) => [a, e[a] ?? null])));
-          if (this.okumaTablosu === 'numune_personel_olaylari') {
-            await this.rpc('numune_personel_gonder', { hareketler: satirlar });
-          } else await this.kilit(() => istek(this.kod, `${this.tablo}?on_conflict=id`, {
-            method: 'POST', govde: satirlar, prefer: 'resolution=ignore-duplicates,return=minimal', sure: 60000,
-          }));
+          try { await this.partiGonder(parti); } catch (e) {
+            if (!BulutDepo.kuralReddi(e)) throw e;
+            await this.reddedilenleriAyikla(parti);
+            continue;
+          }
           this.bekleyen = this.bekleyen.slice(parti.length);
           this.bekleyenKaydet(this.bekleyen);
         }
         this.hata = null;
       } catch (e) {
-        this.hata = (e.name === 'KodHatasi' ? e.message : 'Kayıt sunucuya gönderilemedi: ' + e.message) +
+        this.hata = (e.name === 'KodHatasi' ? [e.message, e.ipucu].filter(Boolean).join(' ') : 'Kayıt sunucuya gönderilemedi: ' + e.message) +
           ' Değişiklikler bu bilgisayarda bekletiliyor, bağlantı gelince gönderilecek.';
       } finally {
         this.gonderiliyor = false;
@@ -276,7 +353,7 @@
         : this.tablo === 'olaylar_tedarik' ? 'tedarik_kosullu_kaydet' : '';
       if (!kosulluIslev) {
         await this.tara();
-        if (!this.cevrimici || this.bekleyen.length) throw new Error('İşlem için sunucu bağlantısı gerekir.');
+        if (!this.cevrimici || this.bekleyen.length) throw baglantiGerek(this, dilde('İşlem için sunucu bağlantısı gerekir.', 'This action needs a server connection.', 'Для этого действия нужно подключение к серверу.'));
         if (this.sirali.length !== this.olaylar.size) this.yenidenHesapla();
         const olaylar = this.olayOlustur(hazirla(this));
         if (!olaylar.length) return olaylar;
@@ -291,7 +368,7 @@
       for (let deneme = 0; deneme < 3; deneme++) {
         await this.tara();
         if (!this.cevrimici || this.bekleyen.length) {
-          throw new Error('İşlem için sunucu bağlantısı ve güncel stok gerekir.');
+          throw baglantiGerek(this, dilde('İşlem için sunucu bağlantısı ve güncel stok gerekir.', 'This action needs a server connection and up-to-date stock.', 'Для этого действия нужны подключение к серверу и актуальный остаток.'));
         }
         // Paralel tarama yeni satırları almış ama henüz birleştirmemiş olabilir.
         if (this.sirali.length !== this.olaylar.size) this.yenidenHesapla();
@@ -313,7 +390,9 @@
         }
       }
       await this.tara();
-      throw new Error('Kayıtlar değişti. Güncel bilgileri kontrol edip tekrar deneyin.');
+      throw Object.assign(new Error(dilde('Bu sırada başka biri kayıt girdi; işlem üç denemede de güncel kayıtlarla eşleşmedi.', 'Someone else saved records meanwhile; the action did not match the current records in three tries.', 'Тем временем кто-то внёс записи; за три попытки действие не совпало с актуальными данными.')), {
+        ipucu: dilde('Ekrandaki güncel bilgileri kontrol edip tekrar deneyin.', 'Check the updated figures on screen and try again.', 'Проверьте обновлённые данные на экране и повторите.'),
+      });
     }
 
     async tara() {
@@ -341,7 +420,8 @@
         this.cevrimici = false;
         this.tabloEksik = this.tablo === 'olaylar_uretim_stok' && e.name === 'SunucuHatasi' && /"code"\s*:\s*"PGRST205"/.test(e.detay);
         this.hata = this.tabloEksik ? 'Üretim Stoku’nun bulut kurulumu bekleniyor.'
-          : e.name === 'KodHatasi' ? e.message : 'Sunucuya ulaşılamadı (' + (e.detay || e.message) + '). Son indirilen kayıtlar gösteriliyor.';
+          : e.name === 'KodHatasi' ? [e.message, e.ipucu].filter(Boolean).join(' ')
+          : dilde('Sunucuya ulaşılamadı. Son indirilen kayıtlar gösteriliyor; bağlantı gelince kendiliğinden eşitlenir.', 'The server could not be reached. The last downloaded records are shown; they sync on their own once connected.', 'Сервер недоступен. Показаны последние загруженные записи; синхронизация произойдёт сама при подключении.');
       }
       if (this.bekleyen.length) await this.gonder();
       if (yeni.length) this.yenidenHesapla();
@@ -520,5 +600,5 @@
   if (typeof window !== 'undefined') setTimeout(() => telefonBildirimi.esitle(), 5000);
 
   NT.telefonBildirimi = telefonBildirimi;
-  NT.bulut = { kodDogrula, SUNUCU, uygulamaOnerisiYaz, uygulamaOnerileriniOku, uygulamaOnerisiKarar, uygulamaOnerisiSil, surumOkunduMu, surumOkunduYaz, surumNotlari, surumHedefliNotlari, islemKayitlariniOku, izinTalebiDuzenle, uretimFormlariniOku, uretimFormuOku, tedarikTalepDurumu };
+  NT.bulut = { kodDogrula, sunucuHatasi, SUNUCU, uygulamaOnerisiYaz, uygulamaOnerileriniOku, uygulamaOnerisiKarar, uygulamaOnerisiSil, surumOkunduMu, surumOkunduYaz, surumNotlari, surumHedefliNotlari, islemKayitlariniOku, izinTalebiDuzenle, uretimFormlariniOku, uretimFormuOku, tedarikTalepDurumu };
 })();

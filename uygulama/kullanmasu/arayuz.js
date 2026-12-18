@@ -8,7 +8,7 @@
   const c3 = (tr, en, ru) => cevir(tr, en, ru);
   const m3 = (tr, en, ru, ...a) => c3(tr, en, ru).replace(/\{(\d+)\}/g, (_, i) => String(a[i] ?? ''));
   const { html, useState } = window.htmPreact;
-  const { Ikon, Modal, Alan, BosDurum, BelgeKutusu, GecmisBolumu, bildir } = NT.ui;
+  const { Ikon, Modal, Alan, BosDurum, BelgeKutusu, GecmisBolumu, bildir, hataBildir } = NT.ui;
   const K = NT.kabuk;
   const S = NT.kullanmasu;
   const { bugun, uid, sayi, tarihYaz, ara } = NT.c;
@@ -246,7 +246,7 @@
         bildir(eski ? NT.dil.m('{0} faturayla güncellendi.', no) : m3('{0} kaydedildi: {1}.', '{0} saved: {1}.', '{0} сохранено: {1}.', no, S.ayAdi(ay)));
         kapat();
       } catch (e) {
-        bildir(`${cevir('Kaydedilemedi')}: ${e.message}`, { tur: 'hata' });
+        hataBildir(e, 'Kaydedilemedi');
         setKaydediyor(false);
       }
     }

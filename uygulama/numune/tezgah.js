@@ -4,7 +4,7 @@
   'use strict';
   const NT = window.NT;
   const { html, render, useState, useEffect, useLayoutEffect, useMemo, useRef } = window.htmPreact;
-  const { Ikon, Sise, Avatar, GlobalKatman, BelgeKutusu, bildir, onayla } = NT.ui;
+  const { Ikon, Sise, Avatar, GlobalKatman, BelgeKutusu, bildir, hataBildir, KapaliNeden, onayla } = NT.ui;
   const H = NT.hesap;
   const F = NT.form;
   const E = NT.ekran;
@@ -51,7 +51,7 @@
       if (!son) return setI(i + 1);
       setMesgul(true);
       try { if ((await kaydet()) !== false) kapat(); }
-      catch (e) { bildir(cevir(e.message), { tur: 'hata' }); }
+      catch (e) { hataBildir(e); }
       finally { setMesgul(false); }
     };
     useLayoutEffect(() => {
@@ -602,7 +602,7 @@
   const emirTuru = (tur) => tur === 'dolum' ? cevir('Dolum', 'Filling') : cevir('Stoktan hazırlama', 'Prepare from stock');
   async function emirIsle(id, islem, veri) {
     try { await H.emirYaz(depo(), id, islem, veri); return true; }
-    catch (e) { bildir(cevir(e.message), { tur: 'hata' }); return false; }
+    catch (e) { hataBildir(e); return false; }
   }
 
   /* Yeni iş emri (2026-11-16): birden çok satır; her satır dolum ya da stoktan hazırlama olabilir. */
@@ -622,6 +622,15 @@
       return u && (!u.partili || x.parti.trim()) && x.ambalaj && Number.isSafeInteger(Number(x.adet)) && Number(x.adet) > 0;
     };
     const gecerli = f.satirlar.length > 0 && f.satirlar.every(satirGecerli);
+    // İş emrini aç pasifken hangi kalemde neyin eksik olduğunu söyler (Kamil kuralı 18.12).
+    const kapaliNeden = (() => {
+      if (gecerli) return '';
+      if (!f.satirlar.length) return cevir('En az bir kalem ekleyin.', 'Add at least one item.');
+      const i = f.satirlar.findIndex((x) => !satirGecerli(x)), x = f.satirlar[i], u = H.urunBul(d, x.urun);
+      const ne = !u ? cevir('ürünü seçin', 'choose the product') : u.partili && !x.parti.trim() ? cevir('partiyi yazın', 'enter the batch')
+        : !x.ambalaj ? cevir('ambalajı seçin', 'choose the container') : cevir('adedi 1 veya daha büyük bir tam sayı yazın', 'enter a whole number of 1 or more');
+      return `${cevir('Kalem', 'Item')} ${i + 1}: ${ne}.`;
+    })();
     const kaydet = async (ev) => {
       ev.preventDefault();
       if (!gecerli || mesgul.current) return;
@@ -640,6 +649,7 @@
         <button type="submit" form=${'emir-' + id} class="d ana-d" disabled=${!gecerli || bekliyor}>${cevir('İş emrini aç', 'Create work order')}</button>`}>
       <form id=${'emir-' + id} class="modal-ic form-izgara" onSubmit=${kaydet}>
         ${sevk && html`<p class="s12" style="margin:0"><b>${sevk.no} · ${sevk.firma}</b></p>`}
+        ${kapaliNeden && html`<div class="s12"><${KapaliNeden} neden=${kapaliNeden} /></div>`}
         <div class="s12 tz-emir-satirlar">${f.satirlar.map((x, i) => {
           const urun = H.urunBul(d, x.urun);
           const st = H.stok(d).dolu.get(H.kalemAnahtari(x));
@@ -710,6 +720,8 @@
         <ul class="tz-emir-liste">${satirlar.map((x) => html`<li><b>${x.adet} ×</b> ${kalemYazi(x)}</li>`)}</ul>
         <${NT.ui.YardimciSecimi} sorumlu=${sorumlu} secili=${yardimcilar} degis=${setYardimcilar} />
         <div style="margin-top:16px"><${EmirFotografi} ekler=${gorseller} degis=${setGorseller} zorunlu=${fotoZorunlu} /></div>
+        <${KapaliNeden} neden=${!yapanlar.length ? cevir('Hazırlamayı yapan en az bir kişiyi seçin.', 'Choose at least one person who prepared the samples.')
+          : fotoZorunlu && !gorseller.length ? cevir('Bu iş emri için fotoğraf zorunlu: en az bir fotoğraf ekleyin.', 'A photo is required for this work order: add at least one.') : ''} />
       </div>
     <//>`;
   }
@@ -888,9 +900,9 @@
       await H.sevkYaz(d, s.id, v, { mevcut: true, beklenenDurum: s.durum, eskiEksigeIzin: true });
       bildir(`${s.no} · ${s.firma}: ${cevir(DURUM_ADI[sonraki])}`, { eylem: { yazi: 'Geri al', fn: async () => {
         try { await H.sevkYaz(d, s.id, { durum: s.durum, tarih: s.tarih }, { mevcut: true, beklenenDurum: sonraki }); }
-        catch (e) { bildir(cevir(e.message), { tur: 'hata' }); }
+        catch (e) { hataBildir(e); }
       } } });
-    } catch (e) { bildir(cevir(e.message), { tur: 'hata' }); }
+    } catch (e) { hataBildir(e); }
   }
   function GonderiDetayi({ s, kapat }) {
     const { KayitDetay, DetayBolumu, SevkRozeti, DetayEkleri } = NT.ui;
@@ -966,7 +978,7 @@
         <span class=${'tz-adim' + (i < yer || (i === yer && x === 'Gönderildi') ? ' gecti' : i === yer ? ' simdi' : '')}><span class="o">${i < yer || x === s.durum && x === 'Gönderildi' ? html`<${Ikon} ad="tik" boyut=${12} />` : ''}</span><span class="yazi">${cevir(DURUM_ADI[x])}</span></span>`)}</div>`}
       <div class="alt">
         ${s.iptal ? html`<span class="soluk kucuk">${s.iptalNeden || cevir("Neden yazılmamış")}${s.iptalTarihi ? ` · ${tarihYaz(s.iptalTarihi)}` : ''}</span>`
-        : sonraki ? html`<button class="d ana-d kucuk-d" disabled=${acikEmir && sonraki !== 'Beklemede'} onClick=${() => ilerlet(s)}>→ ${cevir(DURUM_ADI[sonraki])}</button>` : s.sekil === 'Kargo' && !s.takipNo && !(s.kargoBelge || []).length ? html`<button class="tz-alarm" style="border:0;cursor:pointer" title=${cevir("Kargo firmasından gelen gönderi belgesini yükleyin")} onClick=${() => F.kayitAc('sevk', s)}><${Ikon} ad="bilgi" />${cevir("Kargo belgesi yok")}</button>`
+        : sonraki ? html`<button class="d ana-d kucuk-d" disabled=${acikEmir && sonraki !== 'Beklemede'} title=${acikEmir && sonraki !== 'Beklemede' ? cevir('Açık iş emri var; önce iş emrini tamamlayın.', 'A work order is open; complete it first.') : ''} onClick=${() => ilerlet(s)}>→ ${cevir(DURUM_ADI[sonraki])}</button>${acikEmir && sonraki !== 'Beklemede' && html`<span class="soluk kucuk tz-kapali-neden">${cevir('Açık iş emri tamamlanınca ilerler', 'Moves on once the open work order is done')}</span>`}` : s.sekil === 'Kargo' && !s.takipNo && !(s.kargoBelge || []).length ? html`<button class="tz-alarm" style="border:0;cursor:pointer" title=${cevir("Kargo firmasından gelen gönderi belgesini yükleyin")} onClick=${() => F.kayitAc('sevk', s)}><${Ikon} ad="bilgi" />${cevir("Kargo belgesi yok")}</button>`
           : html`<span class="soluk kucuk">${[s.kargoFirma, s.takipNo, (s.kargoBelge || []).length && 'kargo belgesi var'].filter(Boolean).join(' · ') || s.sekil}</span>`}
         <span class="bosluk" />
         ${emirler.length > 0 && html`<a class="d kucuk-d" href="#/isemirleri">${cevir('İş Emirleri', 'Work Orders')} · ${emirler.length}</a>`}

@@ -51,14 +51,20 @@
     const d = depo();
     const sonraki = S.DURUMLAR[S.DURUMLAR.indexOf(s.durum) + 1];
     if (!sonraki) return;
-    if (s.stokTakip && !s.stokPlan && ['Yolda','Teslim edildi'].includes(sonraki)) { bildir(cevir("Stok çıkışı için siparişi kaydedip Stoktan hazırla adımını tamamlayın."),{tur:'hata'}); return; }
+    // Stoktan karşılanan sipariş "Hazırlanıyor"a ambalaj seçilerek geçer; seçim yapılmadan yola çıkamaz.
+    if (s.stokTakip && !s.stokPlan && sonraki === 'Hazırlanıyor') return K.ac(HazirlamaPlani, { s });
+    if (s.stokTakip && !s.stokPlan && ['Yolda','Teslim edildi'].includes(sonraki)) { bildir(cevir(stokHatasi(Error("Stok çıkışı için siparişi kaydedip Stoktan hazırla adımını tamamlayın."))),{tur:'hata'}); return; }
+    let stokAlanlari = null;
+    if (s.stokPlan && sonraki === 'Yolda' && !S.satildi(s)) {
+      try { stokAlanlari = await stokSevkAlanlari(s); } catch (e) { bildir(cevir(stokHatasi(e)), { tur: 'hata' }); return; }
+    }
     const eksik = S.belgeZamani({ ...s, durum: sonraki }) ? S.eksikler(s) : [];
     if (eksik.length) {
       const c = await eksikHatirlat(eksik, { evet: NT.dil.m('Yine de “{0}” yap', cevir(sonraki)), hayir: 'Vazgeç', alternatif: 'Belgeleri ekle' });
       if (c === 'alternatif') return sevkAc(s, { durum: sonraki });
       if (c !== true) return;
     }
-    const v = { durum: sonraki };
+    const v = { durum: sonraki, ...(stokAlanlari || {}) };
     if (sonraki === 'Yolda' && !s.sevkTarihi) v.sevkTarihi = bugun();
     if (sonraki === 'Teslim edildi') { v.teslimTarihi = bugun(); if (!s.sevkTarihi) v.sevkTarihi = bugun(); }
     if (!await sevkDegistir(s,v)) return;
@@ -77,7 +83,7 @@
   /* ---------------- Sevkiyat kartı ---------------- */
   const ADIM = { Sipariş: 'Sipariş', Hazırlanıyor: 'Hazırlanıyor', Yolda: 'Yolda', 'Teslim edildi': 'Teslim' };
   function KalemCip({ k }) {
-    return html`<span class="st-kalem"><${AmbalajCizimi} tur=${k.ambalaj} boyut=${0.8} /><span><b>${k.adet} × ${cevir(k.ambalaj)}</b> ${k.urun}${k.parti ? ' · ' + k.parti : ''}<small>${kg(S.kalemNet(k))}</small></span></span>`;
+    return html`<span class="st-kalem"><${AmbalajCizimi} tur=${k.ambalaj} boyut=${0.8} /><span><b>${k.adet} × ${cevir(k.ambalaj)}</b> ${k.urun}${k.parti ? ' · ' + k.parti : ''}${S.kalemNet(k) > 0 ? html`<small>${kg(S.kalemNet(k))}</small>` : ''}</span></span>`;
   }
   // Klips kayıtları sevkiyata bağlıdır. Kalem bağı yalnız tür/ürün/parti tek bir kalemi gösterdiğinde kurulur.
   function ambalajlariDagit(kalemler, ambalajlar) {
@@ -222,51 +228,206 @@
     <//>`;
   }
 
+  /* Stoktan hazırla (Kamil 18.12): Üretim Stoku'ndaki ambalaj kartları kaydırmalı ızgarada; karta tıklayınca siparişe seçilir,
+     yeniden tıklayınca bırakılır. Stok yetmezse kalan adet için dolum emri açılır; kaynak isotank da kartla seçilir. */
+  const batchYaz = (l) => [...(l || [])].map(NT.uretimStoku.batchGoster).join(' + ');
+  function SecimKarti({ baslik, alt, kgYazi, batchler, rozet, ambalaj, secili, kapali, sec, etiket }) {
+    return html`<button type="button" class=${'st-secim-kart' + (secili ? ' secili' : '')} aria-pressed=${secili} aria-label=${etiket}
+      disabled=${kapali && !secili} onClick=${sec}>
+      <span class="st-secim-tik" aria-hidden="true">${secili && html`<${Ikon} ad="tik" boyut=${13} />`}</span>
+      <span class="st-secim-bas"><${AmbalajCizimi} tur=${ambalaj} boyut=${0.9} /><span><strong>${baslik}</strong><small>${alt}</small></span></span>
+      <span class="st-secim-kg"><b>${kgYazi}</b>${rozet}</span>
+      ${batchler.length > 0 && html`<span class="st-secim-batch">${batchler.map((p) => html`<span class="rozet bilgi" key=${p}>${p}</span>`)}</span>`}
+    </button>`;
+  }
+  /* Kalem başına seçilebilecek stok ve engel (neden olmadığı + ne yapmalı). baska: bu siparişin diğer kalemlerinde seçilenler. */
+  function kalemHesap(k, stok, x, baska, ayrilmis) {
+    const A = NT.stokAkisi, amb = cevir(k.ambalaj), adet = sayi(k.adet), m = NT.dil.m;
+    const urunTanki = (t) => t.tur === 'isotank' && t.cins === 'urun' && t.gram > 0 && A.eslesir(k, t.urun, t.partiler.keys());
+    const tumTank = [...stok.kaynaklar.values()].filter(urunTanki);
+    const tanklar = tumTank.filter((t) => !ayrilmis.has(t.id) && !baska.tanklar.has(t.id));
+    const baskaSiparis = tumTank.filter((t) => ayrilmis.has(t.id)).map((t) => `${t.yer} (${ayrilmis.get(t.id)})`);
+    const ayrikNot = baskaSiparis.length ? ' ' + m('Başka siparişlere ayrılmış isotank: {0}.', baskaSiparis.join(', ')) : '';
+    const yokMesaj = m('Stokta {0} için dolu son ürün isotankı yok. Stokta olmayan ürün satılamaz: önce üretim yapın (Üretim › Parti aç), son ürün isotankını Üretim Stoku’na girin; sonra buradan hazırlayın.', k.urun) + ayrikNot;
+    if (A.tankKalemi(k)) {
+      // Diğer kalemin dolum kaynağı olarak seçilen tank müşteriye gönderilemez.
+      tanklar.splice(0, tanklar.length, ...tanklar.filter((t) => !baska.kaynaklar.has(t.id)));
+      const gerek = A.tankSayisi(k), eksik = gerek - x.tanklar.length;
+      const engel = !tanklar.length ? yokMesaj
+        : eksik > 0 && tanklar.length < gerek ? m('{0} kalemi için {1} isotank gerekiyor ama stokta {2} uygun dolu isotank var. Adedi azaltın ya da önce üretim yapın.', amb, gerek, tanklar.length) + ayrikNot
+        : eksik > 0 ? (k.ambalaj === 'İsotank' ? m('İsotank kalemi için {0} isotank daha seçin.', eksik) : cevir('Dökme kalemi için malın çekileceği isotankı seçin.'))
+        : '';
+      return { tank: true, gerek, eksik, tanklar, engel };
+    }
+    const acikIbc = NT.uretimStoku.acikIbc;
+    const hazirlar = [...stok.ibcler.values()].filter((i) => i.durum === 'serbest' && i.ambalaj === k.ambalaj && A.eslesir(k, i.urun, i.partiler) && !baska.hazir.has(i.no))
+      .sort((a, y) => (acikIbc(y) - acikIbc(a)) || trSirala(a.no, y.no));
+    const eksik = adet - x.hazir.length;
+    const engel = !hazirlar.length && !tanklar.length ? m('Stokta {0} için hazır {1} de dolu isotank da yok. Stokta olmayan ürün satılamaz: önce üretim yapın (Üretim › Parti aç), son ürün isotankını Üretim Stoku’na girin; sonra buradan hazırlayın.', k.urun, amb) + ayrikNot
+      : eksik > 0 && !tanklar.length ? m('{0} {1} eksik ve bu üründen dolu isotank yok, dolum emri açılamıyor. Sipariş adedi kadar ambalaj seçin ya da önce üretim yapın.', eksik, amb) + ayrikNot
+      : eksik > 0 && !x.kaynak ? m('Kalan {0} {1} için aşağıdan dolum yapılacak isotankı seçin; kaydedince Üretim Stoku’na dolum emri düşer.', eksik, amb)
+      : '';
+    return { tank: false, hazirlar, eksik, tanklar, engel };
+  }
+  function KalemSecimi({ k, i, cok, x, set, h }) {
+    const [q,setQ] = useState(''), [konum,setKonum] = useState(''), [batch,setBatch] = useState('');
+    const U = NT.uretimStoku, acikIbc = U.acikIbc, adet = sayi(k.adet), amb = cevir(k.ambalaj);
+    const baslik = cok && html`<h4 class="st-kalem-baslik">${NT.dil.m('Kalem {0}: {1} × {2} · {3}', i + 1, adet, amb, k.urun)}</h4>`;
+    const tankKarti = (t, secili, sec) => html`<${SecimKarti} key=${t.id} baslik=${t.yer} alt=${cevir(t.konum || 'Konum belirtilmedi')} kgYazi=${stokKg(t.gram)}
+      batchler=${[...t.partiler.keys()].map(U.batchGoster)} ambalaj="İsotank" secili=${secili} kapali=${false}
+      sec=${sec} etiket=${[t.yer, stokKg(t.gram), batchYaz(t.partiler.keys())].join(' · ')} />`;
+    if (h.tank) {
+      const secilen = h.tanklar.filter((t) => x.tanklar.includes(t.id));
+      const sec = (id) => () => set((y) => ({ ...y, tanklar: y.tanklar.includes(id) ? y.tanklar.filter((t) => t !== id)
+        : y.tanklar.length < h.gerek ? [...y.tanklar, id] : h.gerek === 1 ? [id] : y.tanklar }));
+      return html`<section class="st-secim-bolum st-secim-kalem">${baslik}
+        <div class="st-secim-sayac" role="status"><b>${NT.dil.m('Seçilen {0} / {1} {2}', x.tanklar.length, h.gerek, amb)}</b><span>· ${stokKg(U.toplam(secilen))}</span>
+          ${h.eksik <= 0 ? html`<span class="rozet iyi">${cevir('Sipariş adedi tamam')}</span>` : html`<span class="soluk">${NT.dil.m('· {0} eksik', h.eksik)}</span>`}</div>
+        <p class="soluk kucuk" style="margin:0 0 8px">${k.ambalaj === 'İsotank'
+          ? cevir('Kartlara tıklayarak müşteriye gidecek dolu isotankları seçin. Net kg, seçilen isotankların stoktaki miktarıdır; yola çıkınca isotank stoktan düşer.')
+          : cevir('Malın çekileceği isotankı seçin. Net kg yola çıkarken kantar fişinden girilir; isotanktaki miktarı aşamaz, kalan stokta kalır.')}</p>
+        ${h.tanklar.length ? html`<div class="st-secim-izgara">${h.tanklar.map((t) => tankKarti(t, x.tanklar.includes(t.id), sec(t.id)))}</div>`
+          : html`<div class="uyari-kutu kritik"><${Ikon} ad="uyari" /><span>${h.engel}</span></div>`}
+      </section>`;
+    }
+    const hazirlar = h.hazirlar, eksik = h.eksik, tamam = eksik <= 0;
+    const konumlar = [...new Set(hazirlar.map((y) => y.konum || ''))].sort(trSirala);
+    const batchler = [...new Set(hazirlar.map((y) => batchYaz(y.partiler)))].filter(Boolean).sort(trSirala);
+    const gorunen = hazirlar.filter((y) => (!konum || (y.konum || '') === konum) && (!batch || batchYaz(y.partiler) === batch)
+      && ara(`${y.no} ${y.konum || ''} ${batchYaz(y.partiler)}`, q));
+    const secilen = hazirlar.filter((y) => x.hazir.includes(y.no));
+    const tank = h.tanklar.find((t) => t.id === x.kaynak);
+    const gerekli = k.ambalaj === 'IBC' ? eksik * 1000000 : 0;
+    const sec = (no) => () => set((y) => ({ ...y, hazir: y.hazir.includes(no) ? y.hazir.filter((n) => n !== no) : y.hazir.length < adet ? [...y.hazir, no] : y.hazir }));
+    const kart = (y) => {
+      const acik = acikIbc(y), b2 = (y.partiler || []).map(U.batchGoster), yer = cevir(y.konum || 'Konum belirtilmedi');
+      return html`<${SecimKarti} key=${y.no} baslik=${y.no} alt=${yer} kgYazi=${stokKg(y.gram)} batchler=${b2} ambalaj=${y.ambalaj}
+        rozet=${acik && html`<span class="rozet kritik">${cevir('Açık IBC')}</span>`} secili=${x.hazir.includes(y.no)} kapali=${tamam} sec=${sec(y.no)}
+        etiket=${[acik && cevir('Açık IBC'), y.no, stokKg(y.gram), yer, b2.join(' + ')].filter(Boolean).join(' · ')} />`;
+    };
+    return html`<section class=${cok ? 'st-secim-bolum st-secim-kalem' : ''}>${baslik}
+      <div class="st-secim-sayac" role="status"><b>${NT.dil.m('Seçilen {0} / {1} {2}', x.hazir.length, adet, amb)}</b><span>· ${stokKg(U.toplam(secilen))}</span>
+        ${tamam ? html`<span class="rozet iyi">${cevir('Sipariş adedi tamam')}</span>` : html`<span class="soluk">${NT.dil.m('· {0} eksik', eksik)}</span>`}</div>
+      ${hazirlar.length ? html`
+        <div class="st-secim-arac"><input class="girdi" type="search" aria-label=${cevir('Ambalaj ara')} placeholder=${cevir('No, batch ya da konum ara')} value=${q} onInput=${(e) => setQ(e.currentTarget.value)} />
+          ${konumlar.length > 1 && html`<select class="girdi" aria-label=${cevir('Konum')} value=${konum} onChange=${(e) => setKonum(e.currentTarget.value)}>
+            <option value="">${cevir('Tüm konumlar')}</option>${konumlar.map((y) => html`<option value=${y}>${cevir(y || 'Konum belirtilmedi')}</option>`)}</select>`}
+          ${batchler.length > 1 && html`<select class="girdi" aria-label=${cevir('Batch')} value=${batch} onChange=${(e) => setBatch(e.currentTarget.value)}>
+            <option value="">${cevir('Tüm batch’ler')}</option>${batchler.map((y) => html`<option value=${y}>${y}</option>`)}</select>`}</div>
+        <p class="soluk kucuk" style="margin:0 0 8px">${cevir('Kartlara tıklayarak siparişe ayrılacak ambalajları seçin; tekrar tıklayınca seçim kalkar. Açık IBC’ler (960 kg altı) önce gelir.')}</p>
+        ${gorunen.length ? html`<div class="st-secim-izgara">${gorunen.map(kart)}</div>`
+          : html`<p class="soluk">${cevir('Aramaya ve süzgece uyan ambalaj yok. Aramayı temizleyin ya da süzgeci “Tümü” yapın.')}</p>`}`
+        : html`<div class="uyari-kutu kritik"><${Ikon} ad="uyari" /><span>${NT.dil.m('Stokta {0} için hazır {1} yok.', k.urun, amb)}${h.tanklar.length ? ' ' + cevir('Siparişin tamamı aşağıda seçeceğiniz isotanktan dolum emriyle doldurulur.') : ''}</span></div>`}
+      ${eksik > 0 && h.tanklar.length > 0 && html`<section class="st-secim-bolum">
+        <h4>${NT.dil.m('Kalan {0} {1} için dolum emri', eksik, amb)}</h4>
+        <p class="soluk kucuk" style="margin:0 0 8px">${cevir('Stokta yeterli hazır ambalaj yoksa kalan adet, seçtiğiniz isotanktan doldurulmak üzere Üretim Stoku’na dolum emri olarak düşer. Personel doldurunca ambalajlar bu siparişe ayrılır.')}</p>
+        <p class="soluk kucuk" style="margin:0 0 8px">${cevir('Birden çok isotanktan ya da IBC’lerden karışım gerekiyorsa Üretim Stoku › Dolum iş emirleri’nden “Karışım” emri verin; dolan IBC’ler stoka girince burada kartla seçin.')}</p>
+        <div class="st-secim-izgara">${h.tanklar.map((t) => tankKarti(t, x.kaynak === t.id, () => set((y) => ({ ...y, kaynak: y.kaynak === t.id ? '' : t.id }))))}</div>
+        ${tank && gerekli > tank.gram && html`<div class="uyari-kutu kritik" role="alert"><${Ikon} ad="uyari" /><span>${NT.dil.m('{0} içinde {1} var; {2} IBC için yaklaşık {3} gerekir. Tank yetmeyecekse sipariş adedini azaltın ya da önce üretim yapın.', tank.yer, stokKg(tank.gram), eksik, stokKg(gerekli))}</span></div>`}
+      </section>`}
+    </section>`;
+  }
   function HazirlamaPlani({ s, kapat }) {
-    const [stok,setStok] = useState(null), [hazir,setHazir] = useState([]), [kaynak,setKaynak] = useState('');
+    const A = NT.stokAkisi, cok = s.kalemler.length > 1;
+    const [stok,setStok] = useState(null), [ayrilmis,setAyrilmis] = useState(() => new Map());
+    const [secim,setSecim] = useState(() => s.kalemler.map(() => ({ hazir: [], kaynak: '', tanklar: [] })));
     const [hata,setHata] = useState(''), [bekle,setBekle] = useState(false);
-    const A = NT.stokAkisi, k = s.kalemler[0];
     useEffect(() => {
       let acik = true;
       A.depoAc().then((d) => {
-        if (acik) setStok(NT.uretimStoku.hesapla(d));
+        if (acik) { setStok(NT.uretimStoku.hesapla(d)); setAyrilmis(A.ayrilmisTanklar(depo(), s.id)); }
         d.kapat?.();
-      }).catch((e) => { if (acik) setHata(e.message); });
+      }).catch((e) => { if (acik) setHata(stokHatasi(e)); });
       return () => { acik=false; };
     }, []);
-    const hazirlar = stok ? [...stok.ibcler.values()].filter((i) => i.durum==='serbest' && i.ambalaj===k.ambalaj && A.eslesir(k,i.urun,i.partiler)) : [];
-    const acikIbc = NT.uretimStoku.acikIbc;
-    const aciklar = hazirlar.filter(acikIbc);
-    const secilenAciklar = aciklar.filter((i) => hazir.includes(i.no));
-    const tanklar = stok ? [...stok.kaynaklar.values()].filter((x) => x.tur==='isotank' && x.cins==='urun' && x.gram>0 && A.eslesir(k,x.urun,x.partiler.keys())) : [];
-    const eksik = k.adet-hazir.length;
-    const farkli = stok && !hazirlar.length && !tanklar.length ? A.farkliBatchler(stok,k) : [];
+    const hesaplar = stok ? s.kalemler.map((k, i) => {
+      const diger = secim.filter((_, j) => j !== i);
+      return kalemHesap(k, stok, secim[i], { hazir: new Set(diger.flatMap((y) => y.hazir)), tanklar: new Set(diger.flatMap((y) => y.tanklar)), kaynaklar: new Set(diger.map((y) => y.kaynak).filter(Boolean)) }, ayrilmis);
+    }) : [];
+    const engelli = hesaplar.findIndex((h) => h.engel);
+    const engel = engelli < 0 ? '' : (cok ? NT.dil.m('Kalem {0}: ', engelli + 1) : '') + hesaplar[engelli].engel;
     async function kaydet() {
       setBekle(true);
       try {
-        if (secilenAciklar.length && !await onayla(cevir('Seçilen açık IBC’ler mevcut net kilolarıyla bu siparişe ayrılacak.'), {
+        const aciklar = s.kalemler.flatMap((k, i) => hesaplar[i].tank ? [] : hesaplar[i].hazirlar.filter((y) => secim[i].hazir.includes(y.no) && NT.uretimStoku.acikIbc(y)));
+        if (aciklar.length && !await onayla(cevir('Seçilen açık IBC’ler mevcut net kilolarıyla bu siparişe ayrılacak.'), {
           baslik: cevir('Açık IBC’leri siparişe ayır'), evet: cevir('Siparişe ayır'),
-          detay: html`<ul>${secilenAciklar.map((i) => html`<li>${i.no} · ${stokKg(i.gram)}</li>`)}</ul>`,
+          detay: html`<ul>${aciklar.map((y) => html`<li>${y.no} · ${stokKg(y.gram)}</li>`)}</ul>`,
         })) return;
-        await A.satisYaz(depo(),[{c:'sevk',k:s.id,v:{stokPlan:{hazir,kaynak:eksik?kaynak:''},durum:'Hazırlanıyor'}}]);
-        kapat(); bildir(cevir('Hazırlama planı kaydedildi.'));
+        const kalemler = s.kalemler.map((k, i) => A.tankKalemi(k) ? { tanklar: secim[i].tanklar }
+          : { hazir: secim[i].hazir, kaynak: hesaplar[i].eksik > 0 ? secim[i].kaynak : '' });
+        await A.satisYaz(depo(),[{c:'sevk',k:s.id,v:{stokPlan:{kalemler},durum:'Hazırlanıyor'}}]);
+        kapat();
+        const emirli = s.kalemler.map((k, i) => !hesaplar[i].tank && hesaplar[i].eksik > 0 ? [k, i] : null).filter(Boolean);
+        bildir(!emirli.length ? cevir('Hazırlama planı kaydedildi.') : emirli.length === 1 && !cok
+          ? NT.dil.m('Hazırlama planı kaydedildi. {0} {1} ayrıldı; kalan {2} için dolum emri Üretim Stoku’na düştü.', secim[0].hazir.length, cevir(s.kalemler[0].ambalaj), hesaplar[0].eksik)
+          : NT.dil.m('Hazırlama planı kaydedildi. {0} kalemin eksik ambalajları için dolum emri Üretim Stoku’na düştü.', emirli.length));
       } catch(e) { setHata(stokHatasi(e)); } finally { setBekle(false); }
     }
-    const secenek = (i) => html`<label key=${i.no} style="display:block"><input type="checkbox" checked=${hazir.includes(i.no)} disabled=${bekle || (!eksik && !hazir.includes(i.no))}
-      onChange=${(ev) => setHazir(ev.currentTarget.checked ? [...hazir,i.no] : hazir.filter((n) => n!==i.no))} />
-      ${acikIbc(i) && html`<strong class="rozet kritik">${cevir('AÇIK IBC')}</strong>`} ${i.no} · ${stokKg(i.gram)} · ${cevir(i.konum || 'Konum belirtilmedi')}${i.partiler?.length ? ' · ' + i.partiler.map(NT.uretimStoku.batchGoster).join(' + ') : ''}</label>`;
-    return html`<${Modal} baslik=${cevir('Stoktan hazırla')} kapat=${kapat} alt=${html`<button class="d ana-d" disabled=${!stok || bekle || (eksik>0 && !kaynak)} onClick=${kaydet}>${cevir('Kaydet')}</button>`}>
-      <div class="modal-ic"><b>${s.no} · ${s.firma} · ${k.adet} × ${cevir(k.ambalaj)} · ${k.urun}</b>
-      <p>${cevir('Hazır stoktan ayır')} · ${hazir.length} / ${k.adet}</p>
-      ${farkli.length > 0 && html`<div class="uyari-kutu yok" role="alert"><${Ikon} ad="uyari" /><span>${NT.dil.m('Stokta bu ürün var ama batch farklı: {0}. Siparişteki Parti’yi stoktaki batch ile aynı yazın.', farkli.join(' · '))}</span></div>`}
-      ${aciklar.length > 0 && html`<fieldset class="uyari-kutu kritik" style="display:block"><legend><strong>${cevir('Açık IBC’ler')}</strong></legend>${aciklar.map(secenek)}</fieldset>`}
-      ${hazirlar.filter((i) => !acikIbc(i)).map(secenek)}
-      <p>${cevir('Doldurulacak ambalaj')} · ${eksik}</p>${eksik>0 && html`<label>${cevir('Dolum kaynağı')}<select class="girdi" value=${kaynak} onChange=${(ev)=>setKaynak(ev.currentTarget.value)}>
-        <option value="">${cevir('Seçin')}</option>${tanklar.map((x)=>html`<option value=${x.id}>${x.yer} · ${kg(x.gram/1000)}</option>`)}</select></label>`}
-      ${hata && html`<p role="alert" class="hata-yazi">${cevir(hata)}</p>`}</div><//>`;
+    const k0 = s.kalemler[0];
+    return html`<${Modal} genis baslik=${cevir('Stoktan hazırla')} kapat=${kapat} alt=${html`${engel && html`<span class="st-secim-engel" role="status">${engel}</span>`}
+      <button class="d ana-d" disabled=${!stok || bekle || !!engel} onClick=${kaydet}>${cevir('Kaydet')}</button>`}>
+      <div class="modal-ic st-secim"><p style="margin:0"><b>${s.no} · ${s.firma}</b>${cok ? ' · ' + NT.dil.m('{0} kalem', s.kalemler.length)
+        : html` · ${sayi(k0.adet)} × ${cevir(k0.ambalaj)} · ${k0.urun}${k0.parti ? ' · ' + S.partiYazi(k0) : ''}`}</p>
+      ${hata && html`<p role="alert" class="hata-yazi">${cevir(hata)}</p>`}
+      ${!stok && !hata && html`<p class="soluk">${cevir('Üretim Stoku yükleniyor…')}</p>`}
+      ${stok && s.kalemler.map((k, i) => html`<${KalemSecimi} key=${i} k=${k} i=${i} cok=${cok} x=${secim[i]} h=${hesaplar[i]}
+        set=${(f) => setSecim((l) => l.map((y, j) => j === i ? f(y) : y))} />`)}
+      </div><//>`;
   }
+  /* Sunucu/stok reddi: kullanıcıya neden olmadığını ve ne yapması gerektiğini söyler (Kamil 18.12). */
+  const STOK_ACIKLAMA = {
+    'Stok çıkışı için siparişi kaydedip Stoktan hazırla adımını tamamlayın.': 'Bu sipariş Üretim Stoku’ndan karşılanıyor ama henüz ambalaj ayrılmadı. Karttaki “Stoktan hazırla” ile ambalajları seçin; sonra Yolda’ya geçin.',
+    'Dolum emri henüz tamamlanmadı.': 'Siparişe ayrılan ambalaj sayısı sipariş adedinden az: dolum emri henüz doldurulmadı. Üretim Stoku › Dolum iş emirleri’nden emir tamamlanınca Yolda’ya geçebilirsiniz.',
+    'Sevk net kg ile seçilen ambalajların toplamı uyuşmuyor.': 'Sevk net kg, siparişe ayrılan ambalajların toplamıyla tutmuyor. Sayfayı yenileyip yeniden deneyin; sürerse karttan “Stok ayırmasını kaldır” deyip yeniden hazırlayın.',
+    'Seçilen ambalajlar siparişle uyuşmuyor.': 'Seçtiğiniz ambalajlardan biri bu sırada başka bir siparişe ayrıldı, sevk edildi ya da ürünü siparişle aynı değil. Pencereyi kapatıp yeniden açın ve seçimi tekrarlayın.',
+    'Siparişe uygun dolu isotank seçin.': 'Seçtiğiniz isotank bu sırada boşaldı ya da ürünü siparişle aynı değil. Pencereyi yeniden açıp başka bir isotank seçin; uygun isotank yoksa önce üretim yapın.',
+    'Sipariş hazırlamaya uygun değil.': 'Bu sipariş stoktan hazırlanamıyor: iptal edilmiş, yola çıkmış ya da kalem sınırını aşıyor (en fazla 10 kalem; IBC/varilde en fazla 100, isotank ve dökmede en fazla 10 adet). Siparişi kontrol edin; gerekirse ikiye bölün.',
+    'Siparişe ayrılan isotanklardan biri boşalmış.': 'Siparişe ayrılan isotanklardan biri bu arada boşalmış. Karttaki “Stok ayırmasını kaldır” ile ayırmayı kaldırıp dolu bir isotank seçin.',
+    'Dökme kalemde net kg girilmedi.': 'Dökme kalemin net kg’ı girilmedi. Kartta “Düzenle”yi açın, aşamayı Yolda seçip kantar fişindeki net kg’ı girin ve kaydedin.',
+    'Dökme net kg, kaynak isotanktaki miktarı aşıyor.': 'Dökme kalemin net kg’ı, malın çekildiği isotankta stokta görünen miktarı aşıyor. Kantar değeri doğruysa önce Üretim Stoku › Sayım düzeltmesi ile tankın miktarını düzeltin, sonra Yolda’ya geçin.',
+    'Isotank sevk miktarını kontrol edin.': 'Isotanktan sevk edilen miktar tanktaki son ürünü aşıyor. Üretim Stoku’nda tankın bakiyesine bakın; gerekiyorsa Sayım düzeltmesi yapın.',
+    'Bağlı siparişin ürün ve ambalaj bilgileri değiştirilemez.': 'Stoktan hazırlanan siparişin ürün, ambalaj ve adedi değiştirilemez. Değiştirmek için karttaki “Stok ayırmasını kaldır” ile ayırmayı kaldırın, siparişi düzenleyip yeniden hazırlayın.',
+    'Bu stok işlemi geri alınamaz.': 'Bu işlem bir stok hareketini geri almayı gerektiriyor; yola çıkmış ya da iptal edilmiş sipariş geri döndürülemez. Düzeltme gerekiyorsa yöneticiye bildirin.',
+    'İşlem için sunucu bağlantısı gerekir.': 'Stok işlemleri için internet bağlantısı gerekir. Bağlantınızı kontrol edip yeniden deneyin.',
+    'Sipariş zaten bağlı veya bulunamadı.': 'Bu sipariş başka bir ekrandan zaten hazırlanmış. Sayfayı yenileyin.',
+  };
   function stokHatasi(e) {
-    try { return JSON.parse(e.detay).message || e.message; } catch { return e.message; }
+    let x, ipucu = e.ipucu || '';
+    try { const j = JSON.parse(e.detay); x = j.message || e.message; ipucu = ipucu || j.hint || ''; } catch { x = e.message; }
+    if (STOK_ACIKLAMA[x]) return STOK_ACIKLAMA[x];
+    if (/^Bu isotank başka bir siparişe ayrılmış/.test(x)) ipucu = ipucu || 'Başka bir isotank seçin ya da diğer siparişin kartındaki “Stok ayırmasını kaldır” ile ayırmasını kaldırın.';
+    return ipucu && !String(x).includes(ipucu) ? x + ' ' + cevir(ipucu) : x;
+  }
+  /* Yola çıkarken net kg ve sevk edilen ambalajlar siparişe ayrılan ambalajlardan alınır; elle kg girilmez. */
+  async function stokSevkAlanlari(s, kalemler = s.kalemler) {
+    const A = NT.stokAkisi, U = NT.uretimStoku, m = NT.dil.m, sd = await A.depoAc();
+    try {
+      const stok = U.hesapla(sd), planlar = A.planKalemleri(s.stokPlan), ambalajlar = [];
+      const parti = (t) => [...t.partiler.keys()];
+      const yeni = kalemler.map((k, i) => {
+        const on = kalemler.length > 1 ? m('Kalem {0}: ', i + 1) : '', amb = cevir(k.ambalaj);
+        const netli = (gram) => ({ ...k, net: gram / 1000, brut: (Math.round(sayi(k.dara) * 1000) + gram) / 1000 });
+        if (!A.tankKalemi(k)) {
+          const secim = [...stok.ibcler.values()].filter((x) => x.durum === 'ayrildi' && x.siparis === A.bag(A.anahtar(s.id, i)));
+          if (secim.length !== sayi(k.adet)) throw Error(on + m('Siparişe {0} / {1} {2} ayrıldı; kalanların dolum emri henüz yapılmadı. Üretim Stoku › Dolum iş emirleri’nden emir tamamlanınca Yolda’ya geçebilirsiniz.', secim.length, k.adet, amb));
+          ambalajlar.push(...secim.map(({ no, gram, ambalaj, partiler }) => ({ no, gram, ambalaj, partiler })));
+          return netli(U.toplam(secim));
+        }
+        const tl = (planlar[i]?.tanklar || []).map((id) => stok.kaynaklar.get(id));
+        if (k.ambalaj === 'İsotank') {
+          if (tl.some((t) => !(t?.gram > 0))) throw Error(on + cevir('Siparişe ayrılan isotanklardan biri bu arada boşalmış. Karttaki “Stok ayırmasını kaldır” ile ayırmayı kaldırıp dolu bir isotank seçin.'));
+          ambalajlar.push(...tl.map((t) => ({ no: t.yer, gram: t.gram, ambalaj: 'İsotank', partiler: parti(t) })));
+          return netli(U.toplam(tl));
+        }
+        const t = tl[0], g = Math.round(S.kalemNet(k) * 1000);
+        if (!(g > 0)) throw Error(on + cevir('Dökme kalemin net kg’ı girilmedi. Kartta “Düzenle”yi açın, aşamayı Yolda seçip kantar fişindeki net kg’ı girin ve kaydedin.'));
+        if (!t || g > t.gram) throw Error(on + m('Dökme net kg ({0}), {1} isotankında stokta görünen {2} miktarı aşıyor. Kantar değeri doğruysa önce Üretim Stoku › Sayım düzeltmesi ile tankın miktarını düzeltin.', stokKg(g), t?.yer || '?', stokKg(t?.gram || 0)));
+        ambalajlar.push({ no: t.yer, gram: g, ambalaj: 'Dökme', partiler: parti(t) });
+        return k;
+      });
+      return { kalemler: yeni, sevkAmbalajlari: ambalajlar };
+    } finally { sd.kapat?.(); }
   }
   async function sevkDegistir(s,v) {
     try { await NT.stokAkisi.satisYaz(depo(),[{c:'sevk',k:s.id,v}]); return true; }
@@ -293,7 +454,7 @@
         ${s.ulke && s.ulke !== 'Türkiye' && html`<span class="soluk kucuk">${NT.dil.ulkeYaz(s.ulke)}</span>`}
         <span class=${'gun' + (!s.iptal && yer < 2 && gun >= 10 ? ' gec' : '')}>${bilgi}</span></div>
       <div class="st-kalemler">${(s.kalemler || []).map((k, i) => html`<${KalemCip} key=${i} k=${k} />`)}
-        <span class="st-toplam">${kg(net)}${S.tutar(s) > 0 ? html`<small>${paraYaz(S.tutar(s), s.paraBirimi)}</small>` : ''}</span></div>
+        <span class="st-toplam">${net > 0 ? kg(net) : ''}${S.tutar(s) > 0 ? html`<small>${paraYaz(S.tutar(s), s.paraBirimi)}</small>` : ''}</span></div>
       ${!s.iptal && html`<div class="tz-adimlar">${S.DURUMLAR.map((x, i) => html`${i > 0 && html`<span class=${'tz-cizgi' + (i <= yer ? ' gecti' : '')} />`}
         <span class=${'tz-adim' + (i < yer || (i === yer && x === 'Teslim edildi') ? ' gecti' : i === yer ? ' simdi' : '')}><span class="o">${i < yer || (x === s.durum && x === 'Teslim edildi') ? html`<${Ikon} ad="tik" boyut=${12} />` : ''}</span><span class="yazi">${cevir(ADIM[x])}</span></span>`)}</div>`}
       <div class="alt">
@@ -303,7 +464,8 @@
         <span class="bosluk" />
         ${!s.iptal && yer<2 && yaz() && !s.stokPlan && NT.stokAkisi.destekler(s) && html`<button class="d kucuk-d" onClick=${()=>K.ac(HazirlamaPlani,{s})}>${cevir('Stoktan hazırla')}</button>`}
         ${!s.iptal && yer<2 && yaz() && s.stokPlan && html`<button class="d kucuk-d" onClick=${() => stokAyirmasiniKaldir(s)}>${cevir('Stok ayırmasını kaldır')}</button>`}
-        ${s.stokPlan && html`<span class="rozet bilgi">${cevir('Üretim Stoku')}${hazir && !s.iptal && yer<2 && ' · ' + cevir('Hazır') + ' ' + (hazir.get(NT.stokAkisi.bag(s.id)) || 0) + ' / ' + s.kalemler[0].adet + ' ' + cevir(s.kalemler[0].ambalaj)}</span>`}
+        ${s.stokPlan && html`<span class="rozet bilgi">${cevir('Üretim Stoku')}${hazir && !s.iptal && yer<2 && ' · ' + cevir('Hazır') + ' ' + s.kalemler.map((k, i) => (NT.stokAkisi.tankKalemi(k) ? k.adet
+          : hazir.get(NT.stokAkisi.bag(NT.stokAkisi.anahtar(s.id, i))) || 0) + ' / ' + k.adet + ' ' + cevir(k.ambalaj)).join(' · ')}</span>`}
         ${!s.iptal && html`<${KlipsDugmesi} s=${s} />`}
         ${!yaz() ? '' : s.iptal ? !s.stokPlan && html`<button class="d hayalet kucuk-d" onClick=${() => depo().kaydet([{ c: 'sevk', k: s.id, v: { iptal: false } }])}><${Ikon} ad="geri" boyut=${15} />${cevir("İptali geri al")}</button>`
           : s.durum !== 'Teslim edildi' && html`<button class="d hayalet kucuk-d" onClick=${() => K.ac(IptalPenceresi, { s })}><${Ikon} ad="kapat" boyut=${15} />${cevir("İptal et")}</button>`}
@@ -344,8 +506,12 @@
     const ambalaj = on.ambalaj || 'IBC';
     return { urun: on.urun || 'Ecosky 3103', parti: on.parti || '', ambalaj, adet: 1, brut: '', dara: S.daraOner(d, ambalaj), net: '', _daraElle: false };
   };
-  function KalemSatiri({ k, degis, sil, d, i }) {
-    const partiOneri = useMemo(() => S.partiler(d).filter((p) => p.urun === k.urun && p.parti).map((p) => p.parti), [k.urun, d.surum]);
+  /* Sipariş kalemi (Kamil 18.12): siparişte yalnız ürün, ambalaj ve adet seçilir; parti elle yazılmaz. IBC/varil kaleminde
+     parti ve net kg, "Stoktan hazırla"da seçilen ambalajlardan gelir (stokta olmayan ürün satılamaz). İsotank/dökme kaleminde
+     kg yola çıkarken kantardan girilir. Stok akışından önceki eski kayıtlarda kg alanları ve parti yazısı olduğu gibi kalır. */
+  const stokKalemi = (k) => ['IBC', 'Varil', 'İsotank'].includes(k.ambalaj);
+  const kgElle = (k, eski) => eski || !stokKalemi(k);
+  function KalemSatiri({ k, degis, sil, d, yer, kilitli, eski }) {
     const s = (alan) => (v) => {
       const yeni = { ...k, [alan]: v };
       if (alan === 'dara') yeni._daraElle = true;
@@ -353,69 +519,65 @@
       degis(yeni);
     };
     const net = S.kalemNet(k);
-    const karisim = Array.isArray(k.karisim) ? k.karisim : null;
-    const kSatir = (j, alan) => (v) => s('karisim')(karisim.map((p, x) => (x === j ? { ...p, [alan]: v } : p)));
-    const karisimKg = karisim ? karisim.reduce((t, p) => t + sayi(p.kg), 0) : 0;
-    // kg yazılmayan partilere düşecek pay (ipucu olarak gösterilir)
-    const bosPay = karisim ? (() => { const l = karisim.filter((p) => String(p.parti).trim()); const n = l.filter((p) => !(sayi(p.kg) > 0)).length; return n ? Math.max(0, net - karisimKg) / n : 0; })() : 0;
+    const partiYazisi = S.partiYazi(k, true);
+    const urunler = [...new Set([...S.urunler(d), k.urun].filter(Boolean))];
+    const kgAlanlari = kgElle(k, eski) && (eski || yer >= 2);
     return html`<div class="st-kalem-satir">
-      <div class="st-amb-sec">${S.AMBALAJLAR.map((a) => html`<button type="button" class=${'st-amb' + (k.ambalaj === a.id ? ' secili' : '')} onClick=${() => s('ambalaj')(a.id)} title=${cevir(a.ad)}>
+      ${kilitli && html`<div class="uyari-kutu bilgi st-kalem-not"><${Ikon} ad="bilgi" /><span>${cevir('Bu sipariş stoktan hazırlandı; ürün, ambalaj ve adet değiştirilemez. Değiştirmek için karttaki “Stok ayırmasını kaldır” ile ayırmayı kaldırın, sonra düzenleyin.')}</span></div>`}
+      <div class="st-amb-sec">${S.AMBALAJLAR.map((a) => html`<button type="button" disabled=${kilitli} class=${'st-amb' + (k.ambalaj === a.id ? ' secili' : '')} onClick=${() => s('ambalaj')(a.id)} title=${cevir(a.ad)}>
         <${AmbalajCizimi} tur=${a.id} boyut=${0.85} /><span>${cevir(a.id)}</span></button>`)}</div>
       <div class="form-izgara">
-        <${Oneri} id=${'st-parti-' + i} liste=${partiOneri} />
-        <${Alan} etiket=${cevir("Ürün")} sinif="s4"><input class="girdi" list="st-urunler" value=${k.urun} onInput=${(e) => s('urun')(e.target.value)} /><//>
-        ${karisim ? html`<${Alan} etiket=${cevir("Parti")} sinif="s4"><div class="girdi st-net">${cevir("Karışım ·")} ${karisim.filter((p) => String(p.parti).trim()).length} ${cevir("parti")}</div><//>`
-          : html`<${Alan} etiket=${cevir("Parti")} sinif="s4">
-            <input class="girdi" list=${'st-parti-' + i} value=${k.parti} placeholder=${cevir("Örn: Batch #21")} onInput=${(e) => s('parti')(e.target.value)} />
-            <button type="button" class="st-link" onClick=${() => degis({ ...k, karisim: [{ parti: k.parti || '', kg: '' }, { parti: '', kg: '' }] })}>${cevir("+ Birden fazla parti (karışım)")}</button><//>`}
-        <${Alan} etiket=${cevir("Adet")} sinif="s4"><input class="girdi sayi" type="number" min="1" value=${k.adet} onInput=${(e) => s('adet')(e.target.value === '' ? '' : Number(e.target.value))} /><//>
+        <${Alan} etiket=${cevir("Ürün")} sinif="s8"><div class="secenekler" role="group" aria-label=${cevir('Ürün')}>${urunler.map((u) => html`<button type="button" key=${u} disabled=${kilitli}
+          class=${'secenek' + (k.urun === u ? ' secili' : '')} aria-pressed=${k.urun === u} onClick=${() => s('urun')(u)}>${u}</button>`)}</div><//>
+        <${Alan} etiket=${cevir("Adet")} sinif="s4"><input class="girdi sayi" type="number" min="1" disabled=${kilitli} value=${k.adet} onInput=${(e) => s('adet')(e.target.value === '' ? '' : Number(e.target.value))} /><//>
+        ${partiYazisi && html`<${Alan} etiket=${cevir("Parti")} sinif="s12"><div class="girdi st-net">${partiYazisi}</div><//>`}
+        ${kgAlanlari ? html`
         <${Alan} etiket=${cevir("Brüt (kg)")} sinif="s4"><input class="girdi sayi" inputmode="decimal" value=${k.brut} onInput=${(e) => s('brut')(e.target.value)} placeholder=${cevir("Kantar")} /><//>
         <${Alan} etiket=${cevir("Dara (kg)")} sinif="s4" ipucu=${!k._daraElle && k.ambalaj && sayi(k.adet) ? NT.dil.m("{0} × {1} kg önerildi", k.adet, S.daraOner(d, k.ambalaj)) : ''}><input class="girdi sayi" inputmode="decimal" value=${k.dara} onInput=${(e) => s('dara')(e.target.value)} /><//>
         <${Alan} etiket=${cevir("Net (kg)")} sinif="s4" ipucu=${sayi(k.brut) > 0 ? cevir("Brüt − dara") : cevir("Brüt yoksa neti yazın")}>
-          ${sayi(k.brut) > 0 ? html`<div class="girdi sayi st-net">${K.sayiYaz(net)}</div>` : html`<input class="girdi sayi" inputmode="decimal" value=${k.net} onInput=${(e) => s('net')(e.target.value)} />`}<//>
-        ${karisim && html`<div class="s12 st-karisim">
-          <div class="st-karisim-bas"><b>${cevir("Karışım")}</b><span class="soluk kucuk">${cevir("Hangi partiden kaç kg? Kg yazılmayan partilere kalan net eşit bölünür.")}</span>
-            <button type="button" class="st-link" onClick=${() => { const { karisim: _, ...tek } = k; degis({ ...tek, parti: String(karisim.find((p) => String(p.parti).trim())?.parti || '').trim() }); }}>${cevir("Tek partiye dön")}</button></div>
-          ${karisim.map((p, j) => html`<div class="st-karisim-satir" key=${j}>
-            <input class="girdi" list=${'st-parti-' + i} value=${p.parti} placeholder=${cevir("Örn: Batch #3")} onInput=${(e) => kSatir(j, 'parti')(e.target.value)} />
-            <input class="girdi sayi" inputmode="decimal" value=${p.kg} placeholder=${bosPay > 0 && String(p.parti).trim() ? `≈ ${K.sayiYaz(bosPay)}` : 'kg'} onInput=${(e) => kSatir(j, 'kg')(e.target.value)} />
-            <span class="soluk kucuk">kg</span>
-            <button type="button" class="d hayalet ikon-d" title=${cevir("Partiyi çıkar")} disabled=${karisim.length <= 2} onClick=${() => s('karisim')(karisim.filter((_, x) => x !== j))}><${Ikon} ad="kapat" boyut=${14} /></button>
-          </div>`)}
-          <div class="st-karisim-alt"><button type="button" class="d kucuk-d" onClick=${() => s('karisim')([...karisim, { parti: '', kg: '' }])}><${Ikon} ad="arti" boyut=${14} />${cevir("Parti ekle")}</button>
-            ${karisimKg > 0 && html`<span class=${'kucuk ' + (net > 0 && Math.abs(karisimKg - net) > 0.5 && karisim.every((p) => sayi(p.kg) > 0) ? 'hata-yazi' : 'soluk')}>${cevir("Yazılan")} ${K.sayiYaz(karisimKg)} ${cevir("kg · kalem neti")} ${K.sayiYaz(net)} kg</span>`}</div>
-        </div>`}
-        <div class="s12 belge-izgara">
-          <${BelgeKutusu} baslik=${cevir("CoA (bu kalem)")} ekler=${k.coaBelge} degis=${s('coaBelge')} ipucu=${karisim ? cevir("Karışımda her partinin CoA’sını ekleyin") : cevir("Bu kalemin analiz sertifikası")}>
+          ${sayi(k.brut) > 0 ? html`<div class="girdi sayi st-net">${K.sayiYaz(net)}</div>` : html`<input class="girdi sayi" inputmode="decimal" value=${k.net} onInput=${(e) => s('net')(e.target.value)} />`}<//>`
+        : html`<p class="s12 soluk kucuk st-kalem-not">${stokKalemi(k)
+          ? (net > 0 ? NT.dil.m('Net {0} · stoktan seçilen ambalajlardan', kg(net)) : k.ambalaj === 'İsotank'
+            ? cevir('Parti ve net kg, karttaki “Stoktan hazırla”da seçilen dolu isotanklardan otomatik gelir. Stokta olmayan ürün satılamaz.')
+            : cevir('Parti ve net kg, karttaki “Stoktan hazırla”da seçilen ambalajlardan otomatik gelir. Stokta olmayan ürün satılamaz.'))
+          : cevir('Malın çekileceği isotank “Stoktan hazırla”da seçilir; brüt, dara ve net kg yola çıkarken (Yolda aşamasında) kantar fişinden girilir.')}</p>`}
+        ${yer >= 1 && html`<div class="s12 belge-izgara">
+          <${BelgeKutusu} baslik=${cevir("CoA (bu kalem)")} ekler=${k.coaBelge} degis=${s('coaBelge')} ipucu=${cevir("Bu kalemin analiz sertifikası")}>
             <label class="belge-tarih">${cevir("CoA tarihi")} <input class="girdi" type="date" value=${k.coaTarihi || ''} onInput=${(e) => s('coaTarihi')(e.target.value)} /></label>
           <//>
           <${BelgeKutusu} baslik=${cevir("Etiketler / diğer belgeler")} ekler=${k.belgeler} degis=${s('belgeler')} ipucu=${cevir("IBC etiketleri vb. (bu kalem)")} />
-        </div>
+        </div>`}
       </div>
       ${sil && html`<button type="button" class="d hayalet ikon-d st-kalem-sil" title=${cevir("Kalemi çıkar")} onClick=${sil}><${Ikon} ad="kapat" boyut=${16} /></button>`}
     </div>`;
   }
 
-  /* Tek kalemli IBC/varil siparişi yazılırken Üretim Stoku'nda bu ürün ve batch'ten kaç hazır kap olduğunu ve kalan için dolum gerekip gerekmediğini gösterir. */
-  function StokUyarisi({ k }) {
+  /* Sipariş yazılırken her kalem için Üretim Stoku'nda bu üründen ne olduğunu ve stok yetmezse ne yapılacağını gösterir. */
+  function StokUyarisi({ kalemler, haric }) {
     const [stok, setStok] = useState(null);
     useEffect(() => {
       let acik = true;
       NT.stokAkisi.depoAc().then((sd) => { if (acik) setStok(NT.uretimStoku.hesapla(sd)); sd.kapat?.(); }).catch(() => { if (acik) setStok(false); });
       return () => { acik = false; };
     }, []);
-    if (stok === false) return null;
+    if (stok === false) return html`<div class="uyari-kutu bilgi st-stok-uyari">${cevir('Üretim Stoku’na şu an ulaşılamıyor; stok durumu kaydettikten sonra “Stoktan hazırla”da görünür.')}</div>`;
     if (!stok) return html`<div class="uyari-kutu bilgi st-stok-uyari">${cevir('Üretim Stoku kontrol ediliyor…')}</div>`;
-    const A = NT.stokAkisi, adet = sayi(k.adet);
-    const hazir = [...stok.ibcler.values()].filter((i) => i.durum === 'serbest' && i.ambalaj === k.ambalaj && A.eslesir(k, i.urun, i.partiler)).length;
-    const tank = [...stok.kaynaklar.values()].some((x) => x.tur === 'isotank' && x.cins === 'urun' && x.gram > 0 && A.eslesir(k, x.urun, x.partiler.keys()));
-    const kalan = Math.max(0, adet - hazir), amb = cevir(k.ambalaj);
-    const ilk = NT.dil.m('Stokta bu ürün ve batch’ten {0} hazır {1} var', hazir, amb);
-    if (!kalan) return html`<div class="uyari-kutu iyi st-stok-uyari"><${Ikon} ad="daire_tik" /><span>${ilk}; ${cevir('sipariş stoktan karşılanır. Kaydettikten sonra Stoktan hazırla ile ayırın.')}</span></div>`;
-    const farkli = !hazir && !tank ? A.farkliBatchler(stok, k) : [];
-    if (farkli.length) return html`<div class="uyari-kutu yok st-stok-uyari" role="alert"><${Ikon} ad="uyari" /><span>${NT.dil.m('Stokta bu ürün var ama batch farklı: {0}. Siparişteki Parti’yi stoktaki batch ile aynı yazın.', farkli.join(' · '))}</span></div>`;
-    if (!tank) return html`<div class="uyari-kutu yok st-stok-uyari" role="alert"><${Ikon} ad="uyari" /><span>${ilk}; ${NT.dil.m('kalan {0} için dolum yapılacak uygun isotank yok.', kalan)}</span></div>`;
-    return html`<div class="uyari-kutu kritik st-stok-uyari"><${Ikon} ad="dolum" /><span>${ilk}; ${NT.dil.m('kalan {0} için kaydettikten sonra Stoktan hazırla’da isotank seçin, dolum emri açılır.', kalan)}</span></div>`;
+    const A = NT.stokAkisi, ayrilmis = A.ayrilmisTanklar(depo(), haric);
+    return kalemler.map((k, i) => {
+      const adet = sayi(k.adet), amb = cevir(k.ambalaj), on = kalemler.length > 1 ? NT.dil.m('Kalem {0}: ', i + 1) : '';
+      const tankSay = [...stok.kaynaklar.values()].filter((x) => x.tur === 'isotank' && x.cins === 'urun' && x.gram > 0 && !ayrilmis.has(x.id) && A.eslesir(k, x.urun, x.partiler.keys())).length;
+      if (A.tankKalemi(k)) {
+        const gerek = A.tankSayisi({ ...k, adet });
+        if (tankSay >= gerek) return html`<div class="uyari-kutu iyi st-stok-uyari" key=${i}><${Ikon} ad="daire_tik" /><span>${on}${NT.dil.m('Stokta bu üründen {0} dolu isotank var; sipariş stoktan karşılanır. Kaydettikten sonra karttaki “Stoktan hazırla” ile isotankı seçin.', tankSay)}</span></div>`;
+        return html`<div class="uyari-kutu yok st-stok-uyari" role="alert" key=${i}><${Ikon} ad="uyari" /><span>${on}${NT.dil.m('Stokta bu üründen {0} uygun dolu isotank var, {1} gerekiyor. Stokta olmayan ürün satılamaz: önce üretim yapın (Üretim › Parti aç), sonra son ürün isotankını Üretim Stoku’na girin. Sipariş kaydedilir ama stok gelene kadar hazırlanamaz.', tankSay, gerek)}</span></div>`;
+      }
+      const hazir = [...stok.ibcler.values()].filter((x) => x.durum === 'serbest' && x.ambalaj === k.ambalaj && A.eslesir(k, x.urun, x.partiler)).length;
+      const kalan = Math.max(0, adet - hazir);
+      const ilk = on + NT.dil.m('Stokta bu üründen {0} hazır {1} var', hazir, amb);
+      if (!kalan) return html`<div class="uyari-kutu iyi st-stok-uyari" key=${i}><${Ikon} ad="daire_tik" /><span>${ilk}; ${cevir('sipariş stoktan karşılanır. Kaydettikten sonra karttaki “Stoktan hazırla” ile ambalajları seçin.')}</span></div>`;
+      if (!tankSay) return html`<div class="uyari-kutu yok st-stok-uyari" role="alert" key=${i}><${Ikon} ad="uyari" /><span>${ilk}; ${NT.dil.m('kalan {0} için dolum yapılacak dolu isotank da yok. Stokta olmayan ürün satılamaz: önce üretim yapın (Üretim › Parti aç), sonra son ürün isotankını Üretim Stoku’na girin. Sipariş kaydedilir ama stok gelene kadar hazırlanamaz.', kalan)}</span></div>`;
+      return html`<div class="uyari-kutu kritik st-stok-uyari" key=${i}><${Ikon} ad="dolum" /><span>${ilk}; ${NT.dil.m('kalan {0} için kaydettikten sonra “Stoktan hazırla”da isotank seçin, dolum emri açılır.', kalan)}</span></div>`;
+    });
   }
   function SevkFormu({ kayit, on = {}, kapat }) {
     const d = depo();
@@ -435,9 +597,15 @@
     const kayitli = S.musteriBul(d, f.firma);
     const musteriSec = (x) => setF((p) => ({ ...p, firma: x.m.ad, musteri: x.m.id, ulke: x.m.ulke || p.ulke, adres: x.m.adres || '', yetkili: x.m.yetkili || '' }));
     const net = f.kalemler.reduce((t, k) => t + S.kalemNet(k), 0);
-    const kalemHata = f.kalemler.some((k) => !String(k.urun).trim() || !(sayi(k.adet) > 0) || !(S.kalemNet(k) > 0));
-    const hatalar = { firma: !f.firma.trim() && 'Müşteri adını yazın', kalem: kalemHata && 'Her kalemde ürün, adet ve net kg olmalı' };
     const yer = S.DURUMLAR.indexOf(f.durum);
+    const eskiKayit = !!kayit && !kayit.stokTakip && !kayit.stokPlan;
+    const kgGerekir = (k) => kgElle(k, eskiKayit) && yer >= 2;
+    const kalemHata = f.kalemler.some((k) => !String(k.urun).trim() || !(sayi(k.adet) > 0) || (kgGerekir(k) && !(S.kalemNet(k) > 0)));
+    // 2.9: her sipariş stoktan karşılanır; sınırı aşan sipariş elle girilemez (stokta olmayan satılamaz).
+    const sinirDisi = !eskiKayit && !kayit?.stokPlan && !kalemHata && !NT.stokAkisi.destekler({ kalemler: f.kalemler.map((k) => ({ ...k, adet: sayi(k.adet) })) });
+    const hatalar = { firma: !f.firma.trim() && 'Müşteri adını yazın',
+      kalem: kalemHata ? (f.kalemler.some(kgGerekir) ? 'Her kalemde ürün ve adet seçin; yola çıkan dökme kaleminde net kg’ı kantar fişinden girin.' : 'Her kalemde ürün ve adet seçin.')
+        : sinirDisi && 'Sipariş stoktan karşılanır: en fazla 10 kalem; IBC/varil kaleminde en fazla 100, isotank ve dökme kaleminde en fazla 10 adet. Büyük siparişi iki siparişe bölün.' };
 
     const eksik = S.eksikler(f);
     const yurtdisi = S.yurtdisi(f);
@@ -445,25 +613,29 @@
     async function kaydet() {
       setDenendi(true);
       if (Object.values(hatalar).some(Boolean)) return;
-      if ((!kayit ? NT.stokAkisi.destekler({...f,kalemler:f.kalemler.map(k=>({...k,adet:+k.adet}))}) : kayit.stokTakip) && !kayit?.stokPlan && yer>=2) { bildir(cevir("Stok çıkışı için siparişi kaydedip Stoktan hazırla adımını tamamlayın."),{tur:'hata'}); return; }
+      if ((!kayit ? NT.stokAkisi.destekler({...f,kalemler:f.kalemler.map(k=>({...k,adet:+k.adet}))}) : kayit.stokTakip) && !kayit?.stokPlan && yer>=2) { bildir(cevir(kayit ? stokHatasi(Error("Stok çıkışı için siparişi kaydedip Stoktan hazırla adımını tamamlayın.")) : 'Stoktan karşılanan sipariş doğrudan yola çıkmış olarak girilemez. Aşamayı “Sipariş” seçip kaydedin, sonra karttaki “Stoktan hazırla” ile ambalajları ya da isotankları seçin.'),{tur:'hata'}); return; }
       // Eksik belge/bilgi varsa hatırlat (araç yola çıktıysa); kullanıcı isterse yine de kaydeder.
       if (S.belgeZamani(f) && eksik.length && (await eksikHatirlat(eksik)) !== true) return;
       setMesgul(true);
       try {
-        const kalemler = f.kalemler.map(({ _daraElle, karisim, ...k }) => {
-          const x = { ...k, urun: String(k.urun).trim(), parti: String(k.parti || '').trim(), adet: sayi(k.adet), brut: sayi(k.brut) || '', dara: sayi(k.dara) || 0, net: S.kalemNet(k),
-            coaBelge: k.coaBelge || [], coaTarihi: k.coaTarihi || '', belgeler: k.belgeler || [] };
-          // Karışım: en az iki parti yazıldıysa saklanır, parti adı "Batch #3 + Batch #20" olur; tek parti kaldıysa normal kaleme döner.
-          const l = (karisim || []).map((p) => ({ parti: String(p.parti || '').trim(), kg: sayi(p.kg) || '' })).filter((p) => p.parti);
-          if (l.length > 1) { x.karisim = l; x.parti = S.karisimAdi(l); } else if (karisim) x.parti = l[0]?.parti || '';
-          return x;
-        });
+        // Parti elle yazılmaz (Kamil 18.12); eski kayıtların parti/karışım yazısı olduğu gibi kalır.
+        let kalemler = f.kalemler.map(({ _daraElle, ...k }) => ({ ...k, urun: String(k.urun).trim(), parti: String(k.parti || '').trim(), adet: sayi(k.adet),
+          brut: sayi(k.brut) || '', dara: sayi(k.dara) || 0, net: S.kalemNet(k), coaBelge: k.coaBelge || [], coaTarihi: k.coaTarihi || '', belgeler: k.belgeler || [] }));
+        let stokAlanlari = {};
+        if (kayit?.stokPlan) {
+          // Bağlı siparişte ürün/ambalaj/adet ve kg stoktan gelir; formdan yalnız belgeler alınır.
+          // Dökme kaleminde kg yola çıkarken kantar fişinden girilir (yola çıktıktan sonra değişmez).
+          kalemler = kayit.kalemler.map((x, i) => ({ ...x, coaBelge: kalemler[i]?.coaBelge || [], coaTarihi: kalemler[i]?.coaTarihi || '', belgeler: kalemler[i]?.belgeler || [],
+            ...(x.ambalaj === 'Dökme' && !S.satildi(kayit) && kalemler[i] ? { brut: kalemler[i].brut, dara: kalemler[i].dara, net: kalemler[i].net } : {}) }));
+          if (yer >= 2 && !S.satildi(kayit)) { stokAlanlari = await stokSevkAlanlari(kayit, kalemler); kalemler = stokAlanlari.kalemler; }
+        }
         const v = {
           durum: f.durum, firma: f.firma.trim(), ulke: f.ulke, adres: f.adres.trim(), yetkili: f.yetkili.trim(),
           siparisTarihi: f.siparisTarihi, sevkTarihi: yer >= 2 ? f.sevkTarihi || bugun() : '', teslimTarihi: yer >= 3 ? f.teslimTarihi || f.sevkTarihi || bugun() : '',
           kalemler, coaBelge: f.coaBelge, coaTarihi: f.coaTarihi, irsaliyeBelge: f.irsaliyeBelge, faturaBelge: f.faturaBelge, kontrolFormu: f.kontrolFormu, kantarFisleri: f.kantarFisleri,
           packingList: f.packingList, aracFoto: f.aracFoto, plaka: f.plaka.trim().toLocaleUpperCase('tr'), sofor: f.sofor.trim(), konteyner: f.konteyner.trim(),
           birimFiyat: fiyatAcik ? sayi(f.birimFiyat) || '' : '', paraBirimi: f.paraBirimi, notlar: f.notlar, ekler: f.ekler,
+          ...(stokAlanlari.sevkAmbalajlari ? { sevkAmbalajlari: stokAlanlari.sevkAmbalajlari } : {}),
         };
         // Eski kayıtlarda belge yerine yazılmış numaralar silinmez.
         for (const a of ['coaNo', 'irsaliyeNo', 'faturaNo']) if (String(f[a] || '').trim()) v[a] = String(f[a]).trim();
@@ -501,11 +673,11 @@
         ${yer >= 3 ? html`<${Alan} etiket=${cevir("Teslim tarihi")} sinif="s4"><input class="girdi" type="date" value=${f.teslimTarihi || f.sevkTarihi || bugun()} onInput=${(e) => s('teslimTarihi')(e.target.value)} /><//>` : html`<div class="s4" />`}
 
         <div class="s12 form-bolum">${cevir("Ürün ve ambalaj")} <span class="soluk" style="font-weight:500;text-transform:none;letter-spacing:0">${cevir("· toplam")} ${kg(net)}</span></div>
-        <div class="s12">${f.kalemler.map((k, i) => html`<${KalemSatiri} key=${i} i=${i} k=${k} d=${d} degis=${(y) => s('kalemler')(f.kalemler.map((x, j) => (j === i ? y : x)))}
-            sil=${f.kalemler.length > 1 ? () => s('kalemler')(f.kalemler.filter((_, j) => j !== i)) : null} />`)}
+        <div class="s12">${f.kalemler.map((k, i) => html`<${KalemSatiri} key=${i} i=${i} k=${k} d=${d} yer=${yer} kilitli=${!!kayit?.stokPlan} eski=${eskiKayit} degis=${(y) => s('kalemler')(f.kalemler.map((x, j) => (j === i ? y : x)))}
+            sil=${f.kalemler.length > 1 && !kayit?.stokPlan ? () => s('kalemler')(f.kalemler.filter((_, j) => j !== i)) : null} />`)}
           ${denendi && hatalar.kalem && html`<div class="hata-yazi" style="margin-top:6px">${cevir(hatalar.kalem)}</div>`}
-          ${!kayit?.stokPlan && NT.stokAkisi.destekler({ kalemler: f.kalemler.map((k) => ({ ...k, adet: sayi(k.adet) })) }) && String(f.kalemler[0].urun).trim() && html`<${StokUyarisi} k=${{ ...f.kalemler[0], adet: sayi(f.kalemler[0].adet) }} />`}
-          <button type="button" class="d kucuk-d" style="margin-top:10px" onClick=${() => { const son = f.kalemler[f.kalemler.length - 1]; s('kalemler')([...f.kalemler, bosKalem(d, son)]); }}><${Ikon} ad="arti" boyut=${15} />${cevir("Kalem ekle (başka parti / ambalaj)")}</button>
+          ${!kayit?.stokPlan && !eskiKayit && NT.stokAkisi.destekler({ kalemler: f.kalemler.map((k) => ({ ...k, adet: sayi(k.adet) })) }) && f.kalemler.every((k) => String(k.urun).trim()) && html`<${StokUyarisi} kalemler=${f.kalemler.map((k) => ({ ...k, adet: sayi(k.adet) }))} haric=${kayit?.id} />`}
+          ${!kayit?.stokPlan && html`<button type="button" class="d kucuk-d" style="margin-top:10px" onClick=${() => { const son = f.kalemler[f.kalemler.length - 1]; s('kalemler')([...f.kalemler, bosKalem(d, son)]); }}><${Ikon} ad="arti" boyut=${15} />${cevir("Kalem ekle (başka ürün / ambalaj)")}</button>`}
           <${Oneri} id="st-urunler" liste=${S.urunler(d)} /><${Oneri} id="st-ulkeler" liste=${K.ulkeler()} /></div>
 
         <div class="s12 form-bolum">${cevir("Gümrük klipsleri")}</div>
@@ -535,7 +707,7 @@
             <${Alan} etiket=${cevir("Tutar")} sinif="s4"><div class="girdi sayi st-net">${sayi(f.birimFiyat) > 0 ? paraYaz(net * sayi(f.birimFiyat), f.paraBirimi) : '—'}</div><//>
           </div>` : html`<button type="button" class="d hayalet kucuk-d" onClick=${() => setFiyatAcik(true)}><${Ikon} ad="arti" boyut=${15} />${cevir("Fiyat ekle (isteğe bağlı)")}</button>`}</div>
 
-        <${Alan} etiket=${cevir("Not")}><textarea class="girdi" rows="2" value=${f.notlar} onInput=${(e) => s('notlar')(e.target.value)} placeholder=${cevir("Örn: 3 IBC Batch #4 + 1 IBC karışım")} /><//>
+        <${Alan} etiket=${cevir("Not")}><textarea class="girdi" rows="2" value=${f.notlar} onInput=${(e) => s('notlar')(e.target.value)} placeholder=${cevir("Örn: Müşteri teslim saatini sordu")} /><//>
         <${Alan} etiket=${cevir("Diğer ekler")} ipucu=${cevir("Yukarıdakilerin dışında kalan dosyalar (en fazla 8 MB)")}><${Ekler} ekler=${f.ekler || []} degis=${s('ekler')} /><//>
         <${GecmisBolumu} kayit=${kayit} />
         <button type="submit" class="gizli" />
@@ -641,7 +813,7 @@
         <div class="st-ozet-serit" style="margin-bottom:14px"><div><small>${cevir("Toplam net")}</small><b>${kg(toplam)}</b></div><div><small>${cevir("Sevkiyat")}</small><b>${sevkSay}</b></div><div><small>${cevir("Müşteri")}</small><b>${musteriSay}</b></div></div>
         ${sirali.length ? html`<div class="tablo-kap"><table class="tablo"><thead><tr><th>${cevir("Sevk tarihi")}</th><th>${NT.dil.t("No")}</th><th>${cevir("Müşteri")}</th><th>${cevir("Ürün / parti")}</th><th>${cevir("Ambalaj")}</th><th class="sag">${NT.dil.t("Net")}</th></tr></thead><tbody>
           ${sirali.map((x, i) => html`<tr key=${i} class="tik" onClick=${() => sevkAc(x.s)}><td>${tarihYaz(x.tarih)}</td><td><span class="etiket-kod">${x.s.no}</span></td><td>${x.s.firma}</td>
-            <td>${x.k.urun} <span class="parti">${S.partiYazi(x.k, true) || cevir("Partisiz")}</span></td><td>${x.k.adet} × ${cevir(x.k.ambalaj)}</td><td class="sag sayi">${kg(x.net)}</td></tr>`)}
+            <td>${x.k.urun} <span class="parti">${S.partiYazi(x.k, true, x.s) || cevir("Partisiz")}</span></td><td>${x.k.adet} × ${cevir(x.k.ambalaj)}</td><td class="sag sayi">${kg(x.net)}</td></tr>`)}
         </tbody></table></div>` : html`<p class="soluk" style="margin:0">${cevir("Bu seçimde sevkiyat yok.")}</p>`}
       </div>
     <//>`;

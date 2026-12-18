@@ -4,7 +4,7 @@
   const NT = window.NT;
   const cevir = NT.dil.t;
   const { html, useState, useMemo, useRef } = window.htmPreact;
-  const { Ikon, Modal, Alan, AdetGirdi, Oneri, Gecmis, GecmisBolumu, Ekler, BelgeKutusu, SevkRozeti, EkOnizleme, ekAc, bildir, onayla } = NT.ui;
+  const { Ikon, Modal, Alan, AdetGirdi, Oneri, Gecmis, GecmisBolumu, Ekler, BelgeKutusu, SevkRozeti, EkOnizleme, ekAc, bildir, hataBildir, KapaliNeden, onayla } = NT.ui;
   const H = NT.hesap;
   const { bugun, uid, sayi, trSirala, tarihYaz } = NT.c;
 
@@ -30,7 +30,7 @@
       else if (c === 'sayim' && H.bosCikisMi(kayit)) await H.bosCikisYaz(d, kayit.id, null, { mevcut: true, op });
       else await d.kaydet([{ op, c, k: kayit.id }]);
       return true;
-    } catch (e) { bildir(cevir(e.message), { tur: 'hata' }); return false; }
+    } catch (e) { hataBildir(e); return false; }
   }
 
   async function sil(c, kayit, ad) {
@@ -48,14 +48,14 @@
     if (!(await onayla(NT.dil.m("{0} · {1} iptal edilsin mi? Kayıt silinmez; Gönderiler › İptal altında kalır ve şişeler rafa geri sayılır.", s.no, s.firma), { baslik: cevir("Gönderiyi iptal et"), evet: cevir("İptal et"), tehlike: true, detay }))) return false;
     try {
       await H.sevkYaz(depo(), s.id, { iptal: true, iptalNeden: neden.trim(), iptalTarihi: bugun() }, { mevcut: true });
-    } catch (e) { bildir(cevir(e.message), { tur: 'hata' }); return false; }
+    } catch (e) { hataBildir(e); return false; }
     bildir(NT.dil.m("{0} iptal edildi.", s.no), { eylem: { yazi: 'Geri al', fn: () => iptalGeriAl(s, true) } });
     return true;
   }
   async function iptalGeriAl(s, sessiz) {
     try {
       await H.sevkYaz(depo(), s.id, { iptal: false, iptalNeden: '', iptalTarihi: '' }, { mevcut: true, eskiEksigeIzin: true });
-    } catch (e) { bildir(cevir(e.message), { tur: 'hata' }); return false; }
+    } catch (e) { hataBildir(e); return false; }
     if (!sessiz) bildir(NT.dil.m("{0} yeniden etkin.", s.no));
     return true;
   }
@@ -185,7 +185,7 @@
         if (stokBagli) for (const alan of ['tarih','urun','parti','ambalaj','adet','kaynakTur','kaynakNo']) delete v[alan];
         const fark = farklar(kayit, v);
         try { if (Object.keys(fark).length) await H.dolumYaz(d, kayit, 'put', fark); }
-        catch (e) { bildir(cevir(e.message), { tur: 'hata' }); return; }
+        catch (e) { hataBildir(e); return; }
         bildir(NT.dil.m("{0} güncellendi.", kayit.no));
       } else {
         let no;
@@ -371,6 +371,11 @@
     siseler.sort((a, b) => trSirala(siseAdi(a), siseAdi(b)));
     const sise = siseler.find((s) => s.anahtar === secim);
     const gecerli = sise && H.fiiliTarihGecerli(tarih);
+    // Kaydet pasifken neden (Kamil kuralı 18.12: kullanıcı neden basamadığını ve ne yapacağını bilsin).
+    const kapaliNeden = mesgul || gecerli ? '' : !siseler.length
+      ? cevir('Gönderilecek dolu şişe yok. Önce Dolum ile şişe doldurun.', 'There is no filled bottle to send. Fill one first under Filling.')
+      : !sise ? cevir('Gönderilecek şişeyi seçin.', 'Choose the bottle to send.')
+      : cevir('Gönderim tarihi bugün ya da geçmiş bir gün olmalı.', 'The shipment date must be today or a past day.');
 
     async function kaydet() {
       if (!gecerli || mesgul) return;
@@ -380,7 +385,7 @@
         bildir(NT.dil.m('{0} kaydedildi · ORÜSAN', d.kayit('sevk', id).no));
         kapat();
       } catch (e) {
-        bildir(cevir(e.message), { tur: 'hata' });
+        hataBildir(e);
       } finally { setMesgul(false); }
     }
 
@@ -399,6 +404,7 @@
         <//>
         <${Alan} etiket=${tarihEtiketi}><input class="girdi" aria-label=${tarihEtiketi} type="date" max=${bugun()} value=${tarih} disabled=${mesgul} onInput=${(e) => setTarih(e.target.value)} /><//>
         <button type="submit" class="gizli" />
+        <div class="s12"><${KapaliNeden} neden=${kapaliNeden} /></div>
       </form>
     <//>`;
   }
@@ -447,7 +453,7 @@
         const fark = farklar(kayit, v);
         try {
           if (Object.keys(fark).length) await H.sevkYaz(d, kayit.id, fark, { mevcut: true, eskiEksigeIzin: true });
-        } catch (e) { bildir(cevir(e.message), { tur: 'hata' }); return; }
+        } catch (e) { hataBildir(e); return; }
         bildir(NT.dil.m("{0} güncellendi.", kayit.no));
       } else {
         const no = H.yeniNo(d, 'sevk', f.tarih);
@@ -612,7 +618,7 @@
         bildir(NT.dil.m("{0} kaydedildi.", d.kayit('sayim', id).no));
         kapat();
       } catch (e) {
-        bildir(cevir(e.message), { tur: 'hata' });
+        hataBildir(e);
       } finally { setMesgul(false); }
     }
 

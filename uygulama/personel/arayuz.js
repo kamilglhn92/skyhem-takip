@@ -99,6 +99,8 @@
       } catch (e) {
         setHata(e.name === 'Hazirlaniyor' ? e.message : e.name === 'BaglantiYok' || depo()?.cevrimici === false
           ? c('Gönderilemedi. İnternet bağlantısını kontrol edip tekrar deneyin.', 'Could not send. Check your internet connection and try again.')
+          // Sunucunun nedeni ve ne yapılacağı varsa onu göster (Kamil kuralı 18.12); yoksa genel metin.
+          : e.red ? [c(e.message), e.ipucu && c(e.ipucu)].filter(Boolean).join(' ')
           : c('Sunucu kaydı kabul etmedi. Formdaki bilgiler duruyor. Tekrar deneyin.', 'The server rejected the submission. Your entries are still in the form. Try again.'));
         return;
       } finally {
@@ -548,7 +550,8 @@
     if (talep.sahip === b.kullanici) return html`<span class="soluk kucuk pn-yalniz">${c('Kendi talebinize karar veremezsiniz', 'You cannot decide on your own request')}</span>`;
     return html`<div class=${'pn-karar' + (kompakt ? ' kompakt' : '')}>
       <button class="d ana-d kucuk-d" disabled=${talep.tur==='izin' && P.izinEksikleri(talep).length>0} title=${talep.tur==='izin' && P.izinEksikleri(talep).length ? c('Personel FR-034 bilgilerini tamamlamalı','Employee must complete FR-034 details') : ''} onClick=${async (e) => { e.stopPropagation(); if (await karar(talep, talep.tur === 'ariza' ? 'tamamlandi' : 'onaylandi')) sonra?.(); }}><${Ikon} ad="tik" boyut=${15} />${talep.tur === 'ariza' ? c('Giderildi', 'Fixed') : c('Onayla', 'Approve')}</button>
-      <button class="d kucuk-d" onClick=${(e) => { e.stopPropagation(); K.ac(RedFormu, { talep, sonra }); }}>${c('Reddet', 'Decline')}</button></div>`;
+      <button class="d kucuk-d" onClick=${(e) => { e.stopPropagation(); K.ac(RedFormu, { talep, sonra }); }}>${c('Reddet', 'Decline')}</button>
+      ${talep.tur==='izin' && P.izinEksikleri(talep).length>0 && html`<span class="soluk kucuk pn-yalniz">${c('Onay için personel FR-034’ü tamamlamalı', 'Employee must complete FR-034 before approval')}</span>`}</div>`;
   }
 
   function BildirimDetay({ bildirim: ilk, kapat }) {

@@ -58,11 +58,17 @@
 
   const kucuk = (s) => String(s ?? '').toLocaleLowerCase('tr-TR');
   const trSirala = (a, b) => String(a).localeCompare(String(b), 'tr', { numeric: true, sensitivity: 'base' });
+  /* Numara aramasında boşluk, tire, nokta ve eğik çizgi farkı önemsizdir (2.9): "NTTU2501752" ile "NTTU 250175-2" eşleşir.
+     Türkçe küçültme "SIMU"yu "sımu" yapar; aramada ı ile i aynı sayılır ki "simu" yazan da bulsun. */
+  const sikistir = (s) => s.replace(/[\s\-–—./_]+/g, '');
+  const aramaBicimi = (s) => kucuk(s).replace(/ı/g, 'i');
   function ara(metin, sorgu) {
-    const q = kucuk(sorgu).trim();
+    const q = aramaBicimi(sorgu).trim();
     if (!q) return true;
-    const m = kucuk(metin);
-    return q.split(/\s+/).every((p) => m.includes(p));
+    const m = aramaBicimi(metin);
+    if (q.split(/\s+/).every((p) => m.includes(p))) return true;
+    const sq = sikistir(q);
+    return sq.length > 0 && sikistir(m).includes(sq);
   }
   const sayi = (v) => {
     const n = Number(String(v ?? '').replace(',', '.'));

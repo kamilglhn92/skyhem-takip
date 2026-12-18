@@ -4,7 +4,7 @@
   const NT = window.NT;
   const cevir = NT.dil.t;
   const { html, useState } = window.htmPreact;
-  const { Ikon, Modal, Alan, BosDurum, BelgeKutusu, GecmisBolumu, bildir } = NT.ui;
+  const { Ikon, Modal, Alan, BosDurum, BelgeKutusu, GecmisBolumu, bildir, hataBildir } = NT.ui;
   const K = NT.kabuk;
   const E = NT.enerji;
   const { bugun, uid, sayi, tarihYaz, ara } = NT.c;
@@ -199,7 +199,7 @@
         bildir(eski ? NT.dil.m('{0} faturayla güncellendi.', no) : NT.dil.m('{0} kaydedildi: {1} {2}.', no, E.ayAdi(ay), cevir(t.ad).toLocaleLowerCase(NT.dil.yerel())));
         kapat();
       } catch (e) {
-        bildir(`${cevir('Kaydedilemedi')}: ${e.message}`, { tur: 'hata' });
+        hataBildir(e, 'Kaydedilemedi');
         setKaydediyor(false);
       }
     }

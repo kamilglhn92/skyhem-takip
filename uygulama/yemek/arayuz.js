@@ -4,7 +4,7 @@
   const NT = window.NT;
   const cevir = NT.dil.t;
   const { html, useState, useEffect, useMemo, useRef } = window.htmPreact;
-  const { Ikon, Modal, Alan, AdetGirdi, BosDurum, Ekler, GecmisBolumu, bildir, onayla, ekAc } = NT.ui;
+  const { Ikon, Modal, Alan, AdetGirdi, BosDurum, Ekler, GecmisBolumu, bildir, hataBildir, onayla, ekAc } = NT.ui;
   const K = NT.kabuk;
   const Y = NT.yemek;
   const T = NT.tatil;
@@ -304,7 +304,7 @@
         bildir(okunamayan ? cevir("Menü günlere resim olarak yerleştirildi; yazıya çevrilemedi (internet?). Günlere tıklayıp yazabilirsiniz.") : NT.dil.m("Menü her güne yerleştirildi ({0}). Yazı tanıma hatası görürseniz güne tıklayıp düzeltin.", parcalar.map((x) => `${Y.ayAdi(x.ay)} ${x.ogun === 'aksam' ? 'akşam' : 'öğle'}`).join(', ')), { sure: 7000 });
         kapat();
         bitince && bitince(parcalar[0].ay);
-      } catch (e) { console.error(e); bildir(cevir('Menü kaydedilemedi', 'The menu could not be saved') + ': ' + e.message, { tur: 'hata' }); }
+      } catch (e) { console.error(e); hataBildir(e, cevir('Menü kaydedilemedi', 'The menu could not be saved')); }
       finally { setMesgul(false); setMesaj(''); }
     }
     return html`<${Modal} genis baslik=${cevir("Menü yükle")} kapat=${() => { M.kapat(); kapat(); }}

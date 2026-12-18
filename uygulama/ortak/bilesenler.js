@@ -231,11 +231,23 @@
   /* --- Global: bildirim ve onay penceresi --- */
   const ui = { bildirimler: [], onay: null, dinle: new Set() };
   const uiGuncelle = () => ui.dinle.forEach((f) => f());
-  function bildir(mesaj, { tur = '', eylem, sure = 4200 } = {}) {
-    const b = { id: Math.random(), mesaj, tur, eylem };
+  function bildir(mesaj, { tur = '', eylem, sure, ipucu } = {}) {
+    // Hata bildirimi iki satırdır: neden + ne yapmalı (Kamil kuralı 18.12). Okunabilsin diye ipuçlu bildirim daha uzun kalır.
+    sure ??= ipucu ? 9000 : tur === 'hata' ? 6500 : 4200;
+    const b = { id: Math.random(), mesaj, tur, eylem, ipucu };
     ui.bildirimler = [...ui.bildirimler.slice(-3), b];
     uiGuncelle();
     setTimeout(() => { ui.bildirimler = ui.bildirimler.filter((x) => x !== b); uiGuncelle(); }, sure);
+  }
+  /* Sunucudan ya da istemci kontrolünden gelen hatayı gösterir: e.message = neden, e.ipucu = ne yapmalı (bulut.js sunucuHatasi). */
+  function hataBildir(e, onEk) {
+    const neden = cevir(e?.message || String(e || ''));
+    bildir(onEk ? `${cevir(onEk)}: ${neden}` : neden, { tur: 'hata', ipucu: e?.ipucu ? cevir(e.ipucu) : undefined });
+  }
+  /* Pasif düğmenin yanında neden basılamadığını söyler (telefonda title görünmez). neden boşsa hiçbir şey çizmez. */
+  function KapaliNeden({ neden, children }) {
+    if (!neden) return null;
+    return html`<p class="kapali-neden" role="note"><${Ikon} ad="uyari" boyut=${14} /><span>${cevir(neden)}${children}</span></p>`;
   }
   /* Sonuç: true (evet), false (vazgeç / kapat) ya da 'alternatif' (üçüncü düğme verildiyse ve ona basıldıysa). */
   function onayla(metin, { baslik = 'Emin misiniz?', evet = 'Evet', hayir = 'Vazgeç', alternatif, tehlike = false, detay } = {}) {
@@ -646,7 +658,7 @@
         yonetici=${demo ? !NT.personelDemo?.personelMi?.(demoAdi) : hesap.rol === 'yonetici'} />`}
       <div class="bildirimler" role="status" aria-live="polite">
         ${ui.bildirimler.map((b) => html`<div key=${b.id} class=${'bildirim ' + b.tur}>
-          <span>${b.mesaj}</span>
+          <span>${b.mesaj}${b.ipucu && html`<small class="bildirim-ipucu">${b.ipucu}</small>`}</span>
           ${b.eylem && html`<button onClick=${() => { b.eylem.fn(); ui.bildirimler = ui.bildirimler.filter((x) => x !== b); uiGuncelle(); }}>${cevir(b.eylem.yazi)}</button>`}
         </div>`)}
       </div>
@@ -869,7 +881,7 @@
     const e = typeof hata === 'string' ? { message: hata } : hata;
     return html`<div class="uyari-kutu yok" role="alert"><${Ikon} ad="uyari" /><span>
       <b>${cevir(e.message)}</b>${e.ipucu && html`<br />${cevir(e.ipucu)}`}
-      ${e.detay && html`<br /><span class="mono" style="font-size:11.5px;opacity:.8">${cevir("Teknik ayrıntı:")} ${e.detay}</span>`}
+      ${e.detay && html`<br /><span class="mono" style="font-size:11.5px;opacity:.8">${cevir("Teknik ayrıntı:")} ${String(e.detay).slice(0, 300)}</span>`}
     </span></div>`;
   }
 
@@ -1001,6 +1013,6 @@
     <//>`;
   }
 
-  NT.ui = { Kurulum, KartDetayDugmesi, KayitDetay, DetayBolumu, DetayEkleri, HataKutusu, ekAc, EkOnizleme, Ikon, YOLLAR, Sise, AmbalajCizimi, StokRozeti, SevkRozeti, Parti, Avatar, Modal, Alan, AdetGirdi, Oneri, BosDurum, GlobalKatman, Gecmis, GecmisBolumu, Ekler, BelgeKutusu, resimKucult, bildir, onayla, ALAN_ADLARI, DEGER_YAZ, DURUM_BILGI, AnaEkranLinki, panelSecimiAdresi, BantSus, karsilama };
+  NT.ui = { Kurulum, KartDetayDugmesi, KayitDetay, DetayBolumu, DetayEkleri, HataKutusu, ekAc, EkOnizleme, Ikon, YOLLAR, Sise, AmbalajCizimi, StokRozeti, SevkRozeti, Parti, Avatar, Modal, Alan, AdetGirdi, Oneri, BosDurum, GlobalKatman, Gecmis, GecmisBolumu, Ekler, BelgeKutusu, resimKucult, bildir, hataBildir, KapaliNeden, onayla, ALAN_ADLARI, DEGER_YAZ, DURUM_BILGI, AnaEkranLinki, panelSecimiAdresi, BantSus, karsilama };
   Object.assign(NT.ui, { PERSONEL, kisiAdi, kisiListesi, KisiSec });
 })();

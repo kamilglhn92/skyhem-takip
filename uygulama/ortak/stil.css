@@ -524,6 +524,10 @@ html:has(.perde, .tz-sihirbaz) .op-posta { visibility: hidden; }
 .bildirim { display: flex; align-items: center; gap: 10px; background: var(--murekkep); color: var(--yuzey); padding: 10px 14px; border-radius: 10px; box-shadow: var(--golge-buyuk); max-width: 420px; font-size: 13.5px; animation: yuksel .18s ease-out; }
 .bildirim.hata { background: var(--yok); color: #fff; }
 .bildirim button { background: transparent; border: 0; color: var(--limon); font-weight: 700; cursor: pointer; padding: 2px 4px; }
+.bildirim-ipucu { display: block; margin-top: 3px; font-size: 12.5px; font-weight: 400; opacity: .92; }
+/* Pasif düğmenin nedeni (ortak/bilesenler.js KapaliNeden) */
+.kapali-neden { display: flex; align-items: flex-start; gap: 6px; margin: 6px 0 0; font-size: 12.5px; line-height: 1.4; color: var(--ikincil); }
+.kapali-neden svg { flex: none; margin-top: 1px; color: var(--kritik); }
 
 /* ---------- Senkron göstergesi, kişiler ---------- */
 .senkron { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ikincil); padding: 6px 8px; border-radius: 8px; cursor: pointer; border: 0; background: transparent; text-align: left; width: 100%; }

@@ -171,6 +171,12 @@
           for (const no of h.numaralar || []) ayrilan.set(kd(no), h.siparis);
         } else if (h.tip === 'birak') {
           for (const no of h.numaralar || []) ayrilan.delete(kd(no));
+        } else if (h.tip === 'tank_sevk') {
+          // 2.9: isotank/dökme kalemi doğrudan tanktan müşteriye gider.
+          const t = simdi.get(h.kaynak);
+          dus(h.kaynak, h.gram);
+          const v = dugum({ id: 'V:' + kd(h.siparis), tur: 'sevk', ad: String(h.siparis || 'Sevkiyat'), alt: tarih(h), bilgi: '', kaynak: ['Üretim Stoku › Sevk'] });
+          if (typeof t === 'string') bag(t, v.id, kg(h.gram));
         } else if (h.tip === 'sevk') {
           const v = dugum({ id: 'V:' + kd(h.siparis), tur: 'sevk', ad: String(h.siparis || 'Sevkiyat'), alt: tarih(h), bilgi: '', kaynak: ['Üretim Stoku › Sevk'] });
           for (const no of h.numaralar || []) bag(kapNo.get(kd(no)), v.id);
