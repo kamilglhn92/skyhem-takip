@@ -74,7 +74,7 @@
 
   /* ---------------- Kayıtlar ---------------- */
   const kayitSuzgec = { deger: 'hepsi' };
-  const ambalajMetni = (d, a) => `${a.numara} ${a.tur} ${a.urun} ${a.parti} ${a.firma} ${a.sevkNo} ${a.takan} ${a.notlar} ${tarihYaz(a.tarih)} ${S.ambalajKlipsleri(d, a.id).map((k) => k.numara).join(' ')}`;
+  const ambalajMetni = (d, a) => `${a.numara} ${a.sevkKodu || ''} ${a.tur} ${a.urun} ${a.parti} ${a.firma} ${a.sevkNo} ${a.takan} ${a.notlar} ${tarihYaz(a.tarih)} ${S.ambalajKlipsleri(d, a.id).map((k) => k.numara).join(' ')}`;
   function Kayitlar() {
     const d = depo();
     const [f, setF] = useState(kayitSuzgec.deger);
@@ -253,9 +253,9 @@
   /* ---------------- Excel: her klips bir satır ---------------- */
   const metin = (v, hiza) => ({ v: v ?? '', tur: 'metin', hiza });
   const tarihH = (v) => (v ? { v, tur: 'tarih' } : metin(''));
-  const BASLIK = ['Klips no', 'Durum', 'Ambalaj türü', 'Ambalaj no', 'Ürün', 'Parti', 'Sevkiyat no', 'Müşteri', 'Tarih', 'Takan', 'Yerine takılan / takıldığı', 'Neden / not'];
-  const GENISLIK = [11, 13, 12, 18, 16, 16, 15, 28, 12, 18, 16, 34].map((genislik) => ({ genislik }));
-  const satirYap = (k, a) => ({ cizili: k.durum === 'fire', hucreler: [metin(k.numara), metin(S.DURUMLAR[k.durum] || ''), metin(a ? a.tur : ''), metin(a ? a.numara : ''), metin(a ? a.urun : ''), metin(a ? a.parti : ''), metin(a ? a.sevkNo : ''),
+  const BASLIK = ['Klips no', 'Durum', 'Ambalaj türü', 'Ambalaj no', 'Sevkiyat numarası', 'Ürün', 'Parti', 'Sevkiyat no', 'Müşteri', 'Tarih', 'Takan', 'Yerine takılan / takıldığı', 'Neden / not'];
+  const GENISLIK = [11, 13, 12, 18, 12, 16, 16, 15, 28, 12, 18, 16, 34].map((genislik) => ({ genislik }));
+  const satirYap = (k, a) => ({ cizili: k.durum === 'fire', hucreler: [metin(k.numara), metin(S.DURUMLAR[k.durum] || ''), metin(a ? a.tur : ''), metin(a ? a.numara : ''), metin(a ? a.sevkKodu || '' : ''), metin(a ? a.urun : ''), metin(a ? a.parti : ''), metin(a ? a.sevkNo : ''),
     metin(a ? a.firma : '', 'sol'), tarihH(k.durum === 'degisti' ? k.cikisTarihi || k.tarih : k.tarih), metin(k.takan || (a && a.takan) || ''), metin(k.yerine || k.eskisi || ''), metin([k.neden, a && a.notlar].filter(Boolean).join(' · '), 'sol')] });
   function ambalajSatirlari(d, liste) {
     return liste.flatMap((a) => S.ambalajKlipsleri(d, a.id).map((k) => satirYap(k, a)));

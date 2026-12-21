@@ -178,7 +178,7 @@
     const uretim = son && f.tur === 'uretim';
     function hareket() {
       const partiler = [...new Set((coklu ? f.parti.split(/[,\n]/) : [f.parti]).map(son ? S.batchKod : S.kod).filter(Boolean))];
-      const urun = son ? f.urun.trim() : S.cinsler[f.cins];
+      const urun = son ? S.urunAdi(f.urun) : S.cinsler[f.cins];
       const yer = uretim ? partiler[0] : S.kod(f.yer);
       return { tip: 'giris', konum: f.konum, cins: f.cins, urun, tur: uretim ? 'uretim' : 'isotank', yer, parti: partiler[0] || '',
         partiler, kaynak: uretim ? S.uretimId(urun, yer) : S.tankId(yer), gram: S.gram(f.kg), tarih: f.tarih, acilis: f.acilis, not: f.not.trim() };
@@ -237,7 +237,7 @@
     function hareketler() {
       if (!/^\d+$/.test(f.no.trim())) throw new Error('Batch numarasını yalnız sayı olarak yazın, örneğin 23.');
       if (!f.urun.trim()) throw new Error('Üretilecek ürünü yazın.');
-      const ortak = { tip: 'tuketim', parti, partiAc: true, reaktor: f.reaktor, urun: f.urun.trim(), hedef: f.hedef, tarih: f.tarih, not: f.not.trim() || undefined };
+      const ortak = { tip: 'tuketim', parti, partiAc: true, reaktor: f.reaktor, urun: S.urunAdi(f.urun), hedef: f.hedef, tarih: f.tarih, not: f.not.trim() || undefined };
       const gKg = S.gram(f.gliserinKg);
       const liste = [{ ...ortak, kaynak: f.cto, gram: S.gram(f.ctoKg), gliserinKg: gKg > 0 ? gKg / 1000 : undefined }];
       if (f.gliserin && gKg > 0) liste.push({ ...ortak, kaynak: f.gliserin, gram: gKg, gliserinKg: gKg / 1000 });

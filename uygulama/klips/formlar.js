@@ -30,7 +30,7 @@
   }
 
   Object.assign(NT.ui.ALAN_ADLARI, {
-    tur: 'Ambalaj türü', numara: 'Numara', urun: 'Ürün', parti: 'Parti', sevk: 'Sevkiyat kaydı', sevkNo: 'Sevkiyat no', firma: 'Müşteri', takan: 'Takan', ambalaj: 'Ambalaj',
+    tur: 'Ambalaj türü', numara: 'Numara', urun: 'Ürün', parti: 'Parti', sevk: 'Sevkiyat kaydı', sevkNo: 'Sevkiyat no', sevkKodu: 'Sevkiyat numarası', firma: 'Müşteri', takan: 'Takan', ambalaj: 'Ambalaj',
     durum: 'Durum', neden: 'Neden', yerine: 'Yerine takılan', eskisi: 'Yerine takıldığı', cikisTarihi: 'Çıkış tarihi', bas: 'Başlangıç', bit: 'Bitiş', uyariSiniri: 'Stok uyarı sınırı',
   });
 
@@ -69,6 +69,66 @@
   /* Satış'ta adı "Dökme" olan ambalaj burada Tanker'dir. */
   const turCevir = (t) => (t === 'Dökme' ? 'Tanker' : S.TURLER.includes(t) ? t : '');
 
+  /* ---------------- Stoğa bağlı sipariş (2.10, Kamil 21.12) ----------------
+     Stoktan hazırlanan siparişin ambalajları Üretim Stoku'ndan gelir: klips takarken ambalaj kartla seçilir; numara, ürün ve
+     batch elle yazılmaz (hata olmasın). Klips ambalaj kaydı stokNo ile stoktaki IBC/varil/isotanka bağlanır.
+     Paket: { stokNo, numara, tur (klips türü), ambalaj (Satış türü), urun, parti, kalem } */
+  const stokKod = (v) => String(v ?? '').trim().toUpperCase().replace(/İ/g, 'I');
+  const batchYazi = (l) => [...(l || [])].map((p) => {
+    const t = String(p ?? '').trim();
+    return /^\d/.test(t) ? 'Batch #' + t : NT.uretimStoku ? NT.uretimStoku.batchGoster(t) : t;
+  }).filter(Boolean).join(' + ');
+  const stokBagli = (s) => !!s && !s.iptal && (!!s.stokPlan || (s.sevkAmbalajlari || []).length > 0);
+  const AMB_TUR = { IBC: 'IBC', Varil: 'Varil', 'İsotank': 'İsotank', 'Dökme': 'Tanker' };
+  const paketAdi = (p) => (p.ambalaj === 'Dökme' ? NT.dil.m('Tanker ({0} isotankından)', p.numara) : p.numara);
+  async function sevkPaketleri(s) {
+    const kalemUrun = (amb) => ((s.kalemler || []).find((k) => k.ambalaj === amb) || (s.kalemler || [])[0] || {}).urun || '';
+    const paket = (no, ambalaj, urun, partiler, kalem) => ({ stokNo: stokKod(no), numara: String(no), tur: AMB_TUR[ambalaj] || 'Diğer', ambalaj,
+      urun: urun || kalemUrun(ambalaj), parti: batchYazi(partiler), kalem });
+    // Yola çıkmış siparişte sevk edilen ambalajlar kayıtlıdır.
+    if ((s.sevkAmbalajlari || []).length) return { paketler: s.sevkAmbalajlari.map((a) => paket(a.no, a.ambalaj, '', a.partiler)), bekleyen: 0 };
+    const A = NT.stokAkisi, U = NT.uretimStoku;
+    if (!A || !U) return { paketler: [], bekleyen: 0 };
+    const sd = await A.depoAc();
+    try {
+      const stok = U.hesapla(sd), planlar = A.planKalemleri(s.stokPlan), paketler = [];
+      let bekleyen = 0;
+      (s.kalemler || []).forEach((k, i) => {
+        if (!A.tankKalemi(k)) {
+          const l = [...stok.ibcler.values()].filter((x) => x.durum === 'ayrildi' && x.siparis === A.bag(A.anahtar(s.id, i)))
+            .sort((a, c) => NT.c.trSirala(a.no, c.no));
+          paketler.push(...l.map((x) => paket(x.no, x.ambalaj || k.ambalaj, x.urun, x.partiler, i)));
+          bekleyen += Math.max(0, (Number(k.adet) || 0) - l.length);
+          return;
+        }
+        for (const id of planlar[i]?.tanklar || []) {
+          const t = stok.kaynaklar.get(id);
+          if (t) paketler.push(paket(t.yer, k.ambalaj, t.urun, [...t.partiler.keys()], i));
+        }
+      });
+      return { paketler, bekleyen };
+    } finally { sd.kapat?.(); }
+  }
+  /* Bu siparişte pakete takılmış klips ambalaj kaydı (stokNo ya da aynı yazılmış ambalaj no). */
+  /* 2.10 (Kamil 21.12): ambalajın stok numarası kalıcı kimliktir; sevkiyatta ayrıca sistemin verdiği rastgele,
+     tekrar etmeyen 5 karakterli sevkiyat numarası (sevkKodu) olur. Karışmasın diye 0/O, 1/I gibi benzer karakterler yok. */
+  const KOD_HARF = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const kodNorm = (v) => String(v ?? '').trim().toUpperCase();
+  function sevkKoduUret(d, adet) {
+    const kullanilan = new Set(d.kayitlar('ambalaj').map((a) => kodNorm(a.sevkKodu)).filter(Boolean));
+    const sonuc = [];
+    while (sonuc.length < adet) {
+      const r = new Uint32Array(5);
+      crypto.getRandomValues(r);
+      const k = [...r].map((x) => KOD_HARF[x % KOD_HARF.length]).join('');
+      if (!kullanilan.has(k)) { kullanilan.add(k); sonuc.push(k); }
+    }
+    return sonuc;
+  }
+  const sevkinKayitlari = (d, s) => d.kayitlar('ambalaj').filter((a) => (a.sevk ? a.sevk === s.id : !!s.no && a.sevkNo === s.no));
+  const paketKaydi = (d, s, p) => sevkinKayitlari(d, s).find((a) => stokKod(a.stokNo || a.numara) === p.stokNo);
+  const takiliKlips = (d, a) => (a ? S.ambalajKlipsleri(d, a.id).filter((k) => k.durum === 'takili') : []);
+
   /* ---------------- Numara denetimi ---------------- */
   /* Kullanılmış veya aralık dışı numarada sorar; true dönerse kaydedilir. */
   async function numaraDenetle(d, liste) {
@@ -103,6 +163,7 @@
     const c = new Set(S.stok(d).cakisan);
     return html`<button type="button" class="km-kart" onClick=${() => ambalajAc(a)}>
       <div class="km-kart-bas"><span class="km-tur">${a.tur || cevir("Ambalaj")}</span><b>${a.numara || cevir("Numarasız")}</b>
+        ${a.sevkKodu && html`<span class="km-sevk-kodu" title=${cevir("Sevkiyat numarası")}>${a.sevkKodu}</span>`}
         ${eksik.length > 0 && html`<span class="km-eksik" title=${eksik.map((x) => cevir(x)).join(', ')}>${eksik.length} ${cevir("eksik")}</span>`}</div>
       <div class="km-cipler">${klipsler.map((k) => html`<${KlipsCip} key=${k.id} k=${k} cakisan=${c.has(k.numara)} />`)}${!klipsler.length && html`<span class="soluk kucuk">${cevir("Klips yok")}</span>`}</div>
       <div class="km-meta"><span>${[a.urun, a.parti].filter(Boolean).join(' · ') || cevir("Ürün ve parti yok")}</span>
@@ -117,7 +178,7 @@
   const TakanSec = ({ d, deger, degis, etiket = 'Takan' }) => html`<${NT.ui.KisiSec} etiket=${etiket} deger=${deger} degis=${degis} liste=${takanListesi(d)} />`;
 
   /* Yeni kayıt ve düzenleme penceresinin üst alanları: sevkiyat, müşteri, ürün, parti, tarih, takan. */
-  function OrtakAlanlar({ f, setF, sevkler, sevkSecildi }) {
+  function OrtakAlanlar({ f, setF, sevkler, sevkSecildi, stoktan, kilitli }) {
     const d = depo();
     const s = (k) => (e) => { const v = e.target.value; setF((p) => ({ ...p, [k]: v })); };
     const oneriler = sevkler.filter((x) => ara(`${x.no} ${x.firma}`, f.sevkNo || ''))
@@ -133,28 +194,34 @@
       <${Alan} etiket=${cevir("Sevkiyat")} sinif="s6" ipucu=${!cfg.useSevkler && satis.durum === 'hata' ? cevir("Satış’taki sevkiyatlar okunamadı; elle yazabilirsiniz") : cevir("Satış’tan seçin ya da elle yazın; sonra da girilebilir")}>
         <${K.OneriGirdi} deger=${f.sevkNo} oneriler=${oneriler} sec=${sec} placeholder="SV-2026-0014" degis=${(v) => setF((p) => ({ ...p, sevkNo: v, sevk: '' }))} /><//>
       <${Alan} etiket=${cevir("Müşteri")} sinif="s6"><input class="girdi" value=${f.firma} onInput=${s('firma')} placeholder=${cevir("Sevkiyat seçilince dolar")} /><//>
-      <${Alan} etiket=${cevir("Ürün")} sinif="s6"><input class="girdi" list="km-urunler" value=${f.urun} onInput=${s('urun')} /><//>
-      <${Alan} etiket=${cevir("Parti")} sinif="s6"><input class="girdi" list="km-partiler" value=${f.parti} onInput=${s('parti')} placeholder="SKY.PR.0071" /><//>
+      ${!stoktan && html`
+      <${Alan} etiket=${cevir("Ürün")} sinif="s6" ipucu=${kilitli ? cevir("Üretim Stoku’ndan gelir") : ''}><input class="girdi" list="km-urunler" value=${f.urun} onInput=${s('urun')} readOnly=${kilitli} /><//>
+      <${Alan} etiket=${cevir("Parti")} sinif="s6" ipucu=${kilitli ? cevir("Üretim Stoku’ndan gelir") : ''}><input class="girdi" list="km-partiler" value=${f.parti} onInput=${s('parti')} placeholder="SKY.PR.0071" readOnly=${kilitli} /><//>`}
       <${Alan} etiket=${cevir("Takıldığı tarih")} sinif="s6" ipucu=${cevir("Zorunlu")}><input class="girdi" type="date" value=${f.tarih} onInput=${s('tarih')} /><//>
       <${Alan} etiket=${cevir("Takan")} sinif="s6"><${TakanSec} d=${d} deger=${f.takan} degis=${(v) => setF((p) => ({ ...p, takan: v }))} /><//>`;
   }
 
   /* ---------------- Klips takma penceresi: bir sevkiyatın ambalajları ve klipsleri tek seferde ---------------- */
-  const yeniSatir = (on = {}) => ({ id: uid(), tur: on.tur || 'IBC', no: on.no || '', klipsler: on.klipsler || [''] });
+  const yeniSatir = (on = {}) => ({ id: uid(), tur: on.tur || 'IBC', no: on.no || '', klipsler: on.klipsler || [''], paket: on.paket || null });
+  /* Kapak sayısına göre önerilen klips: IBC iki kapak (sahadaki uygulama), diğerleri bir; "+ Klips" ile artar. */
+  const onerilenKlips = (tur) => (tur === 'IBC' ? 2 : 1);
 
   function KlipsSatiri({ r, i, degis, sil, d, tekrar }) {
     const klipsDegis = (j, v) => degis({ ...r, klipsler: r.klipsler.map((x, n) => (n === j ? v : x)) });
     const notlar = [...new Set(r.klipsler.map((x) => (tekrar.has(S.klipsNo(x)) ? NT.dil.m('{0} bu pencerede iki kez yazılmış', S.klipsNo(x)) : numaraNotu(d, x))).filter(Boolean))];
+    const p = r.paket;
     return html`<div class="km-satir">
       <div class="km-satir-sira">${i + 1}</div>
       <div class="km-satir-ic">
         <div class="km-satir-ust">
-          <select class="girdi km-tur-sec" aria-label=${cevir("Ambalaj türü")} value=${r.tur} onChange=${(e) => degis({ ...r, tur: e.target.value })}>${S.TURLER.map((t) => html`<option value=${t}>${cevir(t)}</option>`)}</select>
-          <input class="girdi km-ambalaj-no" aria-label=${cevir("Ambalaj numarası")} value=${r.no} placeholder=${cevir("Ambalaj no")} onInput=${(e) => degis({ ...r, no: e.target.value })} onBlur=${(e) => degis({ ...r, no: S.ambalajNo(e.target.value, r.tur) })} />
+          ${p ? html`<span class="km-paket-ad"><span class="km-tur">${cevir(p.tur)}</span><b>${paketAdi(p)}</b>
+              <small>${[p.urun, p.parti].filter(Boolean).join(' · ')}</small></span>`
+            : html`<select class="girdi km-tur-sec" aria-label=${cevir("Ambalaj türü")} value=${r.tur} onChange=${(e) => degis({ ...r, tur: e.target.value })}>${S.TURLER.map((t) => html`<option value=${t}>${cevir(t)}</option>`)}</select>
+          <input class="girdi km-ambalaj-no" aria-label=${cevir("Ambalaj numarası")} value=${r.no} placeholder=${cevir("Ambalaj no")} onInput=${(e) => degis({ ...r, no: e.target.value })} onBlur=${(e) => degis({ ...r, no: S.ambalajNo(e.target.value, r.tur) })} />`}
         </div>
         <div class="km-klips-girdiler">
           ${r.klipsler.map((x, j) => html`<span class="km-klips-girdi" key=${j}>
-            <input class="girdi mono" inputmode="numeric" aria-label=${NT.dil.m("Klips numarası {0}", j + 1)} value=${x} placeholder=${cevir("Klips no")} onInput=${(e) => klipsDegis(j, e.target.value)} onBlur=${(e) => { const n = S.klipsNo(e.target.value); if (n) klipsDegis(j, n); }} />
+            <input class="girdi mono" inputmode="numeric" aria-label=${p ? NT.dil.m("{0} klips {1}", p.numara, j + 1) : NT.dil.m("Klips numarası {0}", j + 1)} value=${x} placeholder=${cevir("Klips no")} onInput=${(e) => klipsDegis(j, e.target.value)} onBlur=${(e) => { const n = S.klipsNo(e.target.value); if (n) klipsDegis(j, n); }} />
             ${r.klipsler.length > 1 && html`<button type="button" class="km-x" title=${cevir("Bu klipsi çıkar")} onClick=${() => degis({ ...r, klipsler: r.klipsler.filter((_, n) => n !== j) })}><${Ikon} ad="kapat" boyut=${13} /></button>`}
           </span>`)}
           <button type="button" class="d kucuk-d" onClick=${() => degis({ ...r, klipsler: [...r.klipsler, ''] })}><${Ikon} ad="arti" boyut=${14} />${cevir("Klips")}</button>
@@ -165,13 +232,60 @@
     </div>`;
   }
 
+  /* Stoğa bağlı siparişte ambalaj kartları: klipssiz olan seçilir, klips takılmış olan kapalıdır. */
+  function PaketSecimi({ d, s, durum, satirlar, sec, hepsi }) {
+    const AmbalajCizimi = NT.ui.AmbalajCizimi;
+    if (durum.durum === 'yukleniyor' || durum.durum === 'bos') return html`<p class="soluk" style="margin:0">${cevir("Siparişin ambalajları Üretim Stoku’ndan yükleniyor…")}</p>`;
+    if (durum.durum === 'hata') return html`<div class="uyari-kutu yok"><${Ikon} ad="uyari" /><span>${durum.hata}</span></div>`;
+    const secili = new Set(satirlar.map((r) => r.paket?.stokNo));
+    const klipssiz = durum.liste.filter((p) => !takiliKlips(d, paketKaydi(d, s, p)).length);
+    return html`<div>
+      ${durum.liste.length ? html`<div class="st-secim-izgara km-paket-izgara">${durum.liste.map((p) => {
+        const takili = takiliKlips(d, paketKaydi(d, s, p));
+        const sec_ = secili.has(p.stokNo);
+        return html`<button key=${p.stokNo} type="button" class=${'st-secim-kart' + (sec_ ? ' secili' : '')} aria-pressed=${sec_}
+          aria-label=${paketAdi(p)} disabled=${takili.length > 0} onClick=${() => sec(p)}>
+          <span class="st-secim-tik" aria-hidden="true">${sec_ && html`<${Ikon} ad="tik" boyut=${13} />`}</span>
+          <span class="st-secim-bas">${AmbalajCizimi && html`<${AmbalajCizimi} tur=${p.ambalaj} boyut=${0.9} />`}<span><strong>${paketAdi(p)}</strong><small>${p.urun}</small></span></span>
+          ${p.parti && html`<span class="st-secim-batch">${p.parti.split(' + ').map((x) => html`<span class="rozet bilgi" key=${x}>${x}</span>`)}</span>`}
+          ${takili.length > 0 && html`<span class="st-secim-kg"><span class="rozet iyi"><${Ikon} ad="etiket" boyut=${12} />${takili.map((k) => k.numara).join(', ')}</span>
+            ${paketKaydi(d, s, p)?.sevkKodu && html`<span class="rozet bilgi" title=${cevir("Sevkiyat numarası")}>${paketKaydi(d, s, p).sevkKodu}</span>`}</span>`}
+        </button>`;
+      })}</div>` : html`<p class="soluk" style="margin:0">${cevir("Bu siparişe henüz ambalaj ayrılmamış.")}</p>`}
+      <div class="km-satir-alt" style="margin-top:8px">
+        <button type="button" class="d kucuk-d" disabled=${!klipssiz.some((p) => !secili.has(p.stokNo))} onClick=${() => hepsi(klipssiz)}><${Ikon} ad="tik" boyut=${14} />${cevir("Klipssizlerin hepsini seç")}</button>
+        <span class="soluk kucuk">${NT.dil.m("{0} ambalaj · {1} klipssiz", durum.liste.length, klipssiz.length)}</span>
+      </div>
+      ${durum.bekleyen > 0 && html`<div class="uyari-kutu bilgi" style="margin-top:8px"><${Ikon} ad="bilgi" /><span>${NT.dil.m("{0} ambalaj henüz dolmadı (dolum emri bekliyor). Dolum kaydedilince burada görünür.", durum.bekleyen)}</span></div>`}
+    </div>`;
+  }
+
   function KlipsTakFormu({ kapat, on = {} }) {
     const d = depo();
     const sevkler = useSevkler();
     const [f, setF] = useState({ sevk: on.sevk || '', sevkNo: on.sevkNo || '', firma: on.firma || '', urun: on.urun || '', parti: on.parti || '', tarih: bugun(), takan: '', notlar: '', ekler: [] });
-    const [satirlar, setSatirlar] = useState([yeniSatir({ tur: on.tur })]);
+    const sevkKaydi = f.sevk ? sevkler.find((x) => x.id === f.sevk) : null;
+    const stoktan = stokBagli(sevkKaydi);
+    const [satirlar, setSatirlar] = useState(() => (stoktan ? [] : [yeniSatir({ tur: on.tur })]));
+    const [paketler, setPaketler] = useState({ durum: 'bos', liste: [], bekleyen: 0, hata: '' });
     const [hata, setHata] = useState('');
     const [mesgul, setMesgul] = useState(false);
+    const secimAnahtari = stoktan ? sevkKaydi.id : '';
+    useEffect(() => {
+      // Sevkiyat değişince satırlar o siparişe göre yeniden kurulur.
+      setSatirlar((l) => (secimAnahtari ? l.filter((r) => r.paket && r.sevk === secimAnahtari) : l.some((r) => !r.paket) ? l : [yeniSatir({ tur: on.tur })]));
+      if (!secimAnahtari) return undefined;
+      let bitti = false;
+      setPaketler((p) => ({ ...p, durum: 'yukleniyor' }));
+      sevkPaketleri(sevkKaydi)
+        .then((r) => { if (!bitti) setPaketler({ durum: 'hazir', liste: r.paketler, bekleyen: r.bekleyen, hata: '' }); })
+        .catch((e) => { if (!bitti) setPaketler({ durum: 'hata', liste: [], bekleyen: 0, hata: NT.dil.m("Siparişin ambalajları Üretim Stoku’ndan okunamadı ({0}). Bağlantıyı kontrol edip pencereyi yeniden açın.", cevir(e.message || '')) }); });
+      return () => { bitti = true; };
+    }, [secimAnahtari]);
+    const paketSatiri = (p) => yeniSatir({ tur: p.tur, no: p.numara, paket: p, klipsler: Array(onerilenKlips(p.tur)).fill('') });
+    const paketSec = (p) => setSatirlar((l) => (l.some((r) => r.paket?.stokNo === p.stokNo) ? l.filter((r) => r.paket?.stokNo !== p.stokNo)
+      : [...l, { ...paketSatiri(p), sevk: secimAnahtari }]));
+    const hepsiniSec = (liste) => setSatirlar((l) => [...l, ...liste.filter((p) => !l.some((r) => r.paket?.stokNo === p.stokNo)).map((p) => ({ ...paketSatiri(p), sevk: secimAnahtari }))]);
     const tum = satirlar.flatMap((r) => r.klipsler.map(S.klipsNo)).filter(Boolean);
     const tekrar = new Set(tum.filter((n, i) => tum.indexOf(n) !== i));
     const dolu = satirlar.reduce((t, r) => t + r.klipsler.filter((x) => String(x).trim()).length, 0);
@@ -194,13 +308,13 @@
     }
     async function kaydet() {
       setHata('');
-      const dolular = satirlar.filter((r) => String(r.no).trim() || r.klipsler.some((x) => String(x).trim()));
+      const dolular = satirlar.filter((r) => r.paket || String(r.no).trim() || r.klipsler.some((x) => String(x).trim()));
       if (!f.tarih) return setHata(cevir("Takıldığı tarihi seçin."));
       if (!f.takan.trim()) return setHata(cevir("Takan kişiyi seçin."));
-      if (!dolular.length) return setHata(cevir("En az bir ambalaj ve klips girin."));
+      if (!dolular.length) return setHata(stoktan ? cevir("Klips takılacak ambalajı yukarıdaki kartlardan seçin.") : cevir("En az bir ambalaj ve klips girin."));
       for (const [i, r] of dolular.entries()) {
         const yazili = r.klipsler.filter((x) => String(x).trim());
-        if (!yazili.length) return setHata(NT.dil.m("{0}. ambalajda klips numarası yok.", i + 1));
+        if (!yazili.length) return setHata(r.paket ? NT.dil.m("{0} için klips numarası yazın ya da “Boşları sıradan doldur”a basın.", paketAdi(r.paket)) : NT.dil.m("{0}. ambalajda klips numarası yok.", i + 1));
         const gecersiz = yazili.find((x) => !S.klipsNo(x));
         if (gecersiz) return setHata(NT.dil.m("“{0}” geçerli bir klips numarası değil.", gecersiz));
       }
@@ -211,21 +325,26 @@
         const ortak = { sevk: f.sevk, sevkNo: f.sevkNo.trim(), firma: f.firma.trim(), urun: f.urun.trim(), parti: f.parti.trim(), tarih: f.tarih, takan: f.takan.trim(), notlar: f.notlar.trim(), ekler: f.ekler };
         const ops = [];
         let klipsSay = 0;
-        for (const r of dolular) {
+        const kodlar = sevkKoduUret(d, dolular.length);
+        for (const [n, r] of dolular.entries()) {
           const id = uid();
-          ops.push({ c: 'ambalaj', k: id, v: { ...ortak, tur: r.tur, numara: S.ambalajNo(r.no, r.tur) } });
+          const p = r.paket;
+          ops.push({ c: 'ambalaj', k: id, v: { ...(p ? { ...ortak, tur: p.tur, numara: p.numara, stokNo: p.stokNo, urun: p.urun, parti: p.parti }
+            : { ...ortak, tur: r.tur, numara: S.ambalajNo(r.no, r.tur) }), sevkKodu: kodlar[n] } });
           for (const x of r.klipsler.filter((y) => String(y).trim())) {
             ops.push({ c: 'klips', k: uid(), v: { numara: S.klipsNo(x), ambalaj: id, durum: 'takili', tarih: f.tarih, takan: ortak.takan } });
             klipsSay++;
           }
         }
         await d.kaydet(ops);
-        bildir(NT.dil.m('{0} ambalaj, {1} klips kaydedildi.', dolular.length, klipsSay));
+        bildir(NT.dil.m('{0} ambalaj, {1} klips kaydedildi. Sevkiyat numaraları: {2}', dolular.length, klipsSay,
+          dolular.map((r, n) => (r.paket ? paketAdi(r.paket) : S.ambalajNo(r.no, r.tur)) + ' → ' + kodlar[n]).join(', ')));
         kapat();
       } finally { setMesgul(false); }
       return undefined;
     }
     const sevkSecildi = (x) => {
+      if (stokBagli(x)) return;
       const k = (x.kalemler || [])[0];
       const tur = k && turCevir(k.ambalaj);
       if (tur) setSatirlar((l) => (l.length === 1 && !String(l[0].no).trim() ? [{ ...l[0], tur }] : l));
@@ -233,16 +352,18 @@
     return html`<${Modal} genis baslik=${cevir("Klips tak")} kapat=${kapat}
       alt=${html`<${FormAlt} kapat=${kapat} kaydet=${kaydet} mesgul=${mesgul} kaydetYazi=${NT.dil.m("Kaydet{0}", dolu ? ` · ${dolu} klips` : '')} />`}>
       <form class="modal-ic form-izgara" onSubmit=${(e) => { e.preventDefault(); kaydet(); }}>
-        <${OrtakAlanlar} f=${f} setF=${setF} sevkler=${sevkler} sevkSecildi=${sevkSecildi} />
-        <div class="s12 form-bolum">${cevir("Ambalajlar ve klipsler")}</div>
+        <${OrtakAlanlar} f=${f} setF=${setF} sevkler=${sevkler} sevkSecildi=${sevkSecildi} stoktan=${stoktan} />
+        ${stoktan && html`<div class="s12 form-bolum">${cevir("Ambalajı seçin")}</div>
+          <div class="s12"><${PaketSecimi} d=${d} s=${sevkKaydi} durum=${paketler} satirlar=${satirlar} sec=${paketSec} hepsi=${hepsiniSec} /></div>`}
+        ${(!stoktan || satirlar.length > 0) && html`<div class="s12 form-bolum">${stoktan ? cevir("Seçilen ambalajlar ve klipsler") : cevir("Ambalajlar ve klipsler")}</div>
         <div class="s12 km-satirlar">
-          ${satirlar.map((r, i) => html`<${KlipsSatiri} key=${r.id} r=${r} i=${i} d=${d} tekrar=${tekrar} degis=${(y) => setSatirlar((l) => l.map((z) => (z.id === r.id ? y : z)))} sil=${satirlar.length > 1 ? () => setSatirlar((l) => l.filter((z) => z.id !== r.id)) : null} />`)}
+          ${satirlar.map((r, i) => html`<${KlipsSatiri} key=${r.id} r=${r} i=${i} d=${d} tekrar=${tekrar} degis=${(y) => setSatirlar((l) => l.map((z) => (z.id === r.id ? y : z)))} sil=${stoktan || satirlar.length > 1 ? () => setSatirlar((l) => l.filter((z) => z.id !== r.id)) : null} />`)}
         </div>
         <div class="s12 km-satir-alt">
-          <button type="button" class="d" onClick=${ambalajEkle}><${Ikon} ad="arti" boyut=${15} />${cevir("Ambalaj ekle")}</button>
+          ${!stoktan && html`<button type="button" class="d" onClick=${ambalajEkle}><${Ikon} ad="arti" boyut=${15} />${cevir("Ambalaj ekle")}</button>`}
           <button type="button" class="d" disabled=${!bos} onClick=${siradanDoldur}><${Ikon} ad="sayim" boyut=${15} />${cevir("Boşları sıradan doldur")}</button>
           <span class="soluk kucuk">${S.stok(d).sirada ? NT.dil.m("Sıradaki boş klips: {0}", S.stok(d).sirada) : cevir("Boşta klips görünmüyor")}</span>
-        </div>
+        </div>`}
         <${Alan} etiket=${cevir("Not")}><input class="girdi" value=${f.notlar} onInput=${(e) => { const v = e.target.value; setF((p) => ({ ...p, notlar: v })); }} /><//>
         <${Alan} etiket=${cevir("Fotoğraf veya belge")} ipucu=${cevir("İsteğe bağlı; bütün ambalajlara eklenir (en fazla 8 MB)")}><${Ekler} ekler=${f.ekler} degis=${(v) => setF((p) => ({ ...p, ekler: v }))} /><//>
         ${hata && html`<div class="s12 hata-yazi">${hata}</div>`}
@@ -324,7 +445,7 @@
       setHata('');
       setMesgul(true);
       try {
-        await d.kaydet([{ c: 'ambalaj', k: a.id, v: { tur: f.tur, numara: S.ambalajNo(f.numara, f.tur), sevk: f.sevk, sevkNo: f.sevkNo.trim(), firma: f.firma.trim(), urun: f.urun.trim(), parti: f.parti.trim(), tarih: f.tarih, takan: f.takan.trim(), notlar: f.notlar.trim(), ekler: f.ekler } }]);
+        await d.kaydet([{ c: 'ambalaj', k: a.id, v: { tur: a.stokNo ? a.tur : f.tur, numara: a.stokNo ? a.numara : S.ambalajNo(f.numara, f.tur), sevk: f.sevk, sevkNo: f.sevkNo.trim(), firma: f.firma.trim(), urun: f.urun.trim(), parti: f.parti.trim(), tarih: f.tarih, takan: f.takan.trim(), notlar: f.notlar.trim(), ekler: f.ekler } }]);
         bildir(cevir("Kayıt güncellendi."));
         kapat();
       } finally { setMesgul(false); }
@@ -341,9 +462,10 @@
       sag=${eksik.length > 0 && html`<span class="km-eksik">${cevir("Eksik:")} ${eksik.join(', ')}</span>`}
       alt=${html`<${FormAlt} kayit=${a} sil=${silFn} kapat=${kapat} kaydet=${kaydet} mesgul=${mesgul} />`}>
       <form class="modal-ic form-izgara" onSubmit=${(e) => { e.preventDefault(); kaydet(); }}>
-        <${Alan} etiket=${cevir("Ambalaj türü")} sinif="s6"><select class="girdi" value=${f.tur} onChange=${(e) => { const v = e.target.value; setF((p) => ({ ...p, tur: v })); }}>${S.TURLER.map((t) => html`<option value=${t}>${cevir(t)}</option>`)}</select><//>
-        <${Alan} etiket=${cevir("Ambalaj no")} sinif="s6"><input class="girdi" value=${f.numara} placeholder="IBC 00186" onInput=${(e) => { const v = e.target.value; setF((p) => ({ ...p, numara: v })); }} onBlur=${(e) => { const v = S.ambalajNo(e.target.value, f.tur); setF((p) => ({ ...p, numara: v })); }} /><//>
-        <${OrtakAlanlar} f=${f} setF=${setF} sevkler=${sevkler} />
+        <${Alan} etiket=${cevir("Ambalaj türü")} sinif="s6"><select class="girdi" disabled=${!!a.stokNo} value=${f.tur} onChange=${(e) => { const v = e.target.value; setF((p) => ({ ...p, tur: v })); }}>${S.TURLER.map((t) => html`<option value=${t}>${cevir(t)}</option>`)}</select><//>
+        <${Alan} etiket=${cevir("Ambalaj no")} sinif="s6" ipucu=${a.stokNo ? cevir("Üretim Stoku’ndan gelir") : ''}><input class="girdi" readOnly=${!!a.stokNo} value=${f.numara} placeholder="IBC 00186" onInput=${(e) => { const v = e.target.value; setF((p) => ({ ...p, numara: v })); }} onBlur=${(e) => { const v = S.ambalajNo(e.target.value, f.tur); setF((p) => ({ ...p, numara: v })); }} /><//>
+        ${a.sevkKodu && html`<${Alan} etiket=${cevir("Sevkiyat numarası")} sinif="s6" ipucu=${cevir("Sistem verir; değiştirilemez")}><input class="girdi mono" readOnly value=${a.sevkKodu} /><//>`}
+        <${OrtakAlanlar} f=${f} setF=${setF} sevkler=${sevkler} kilitli=${!!a.stokNo} />
         <div class="s12 form-bolum">${cevir("Klipsler")}</div>
         <div class="s12">
           ${klipsler.length ? html`<div class="km-klips-liste">${klipsler.map((k) => html`<div key=${k.id} class="km-klips-satir">
@@ -375,7 +497,13 @@
 
   /* ---------------- Satış Takip içinden kullanım ---------------- */
   const bag = { d: null, durum: 'bos', hata: '' };
-  async function bagBaslat() {
+  /* Bekleyen yükleme bir sözle döner: Yolda denetimi klips kayıtları gelmeden karar vermesin. */
+  let bagSozu = null;
+  function bagBaslat() {
+    if (!bagSozu) bagSozu = bagYukle();
+    return bagSozu;
+  }
+  async function bagYukle() {
     if (bag.durum !== 'bos') return;
     bag.durum = 'yukleniyor';
     try {
@@ -424,7 +552,7 @@
     const c = new Set(S.stok(bag.d).cakisan);
     return html`<div class="km-sevk-klips">
       ${l.length ? html`<div class="km-klips-liste">${l.map((a) => html`<button type="button" key=${a.id} class="km-sevk-satir" onClick=${() => ambalajAc(a)}>
-          <span class="km-sevk-ambalaj"><span class="km-tur">${a.tur || cevir("Ambalaj")}</span><b>${a.numara || cevir("Numarasız")}</b></span>
+          <span class="km-sevk-ambalaj"><span class="km-tur">${a.tur || cevir("Ambalaj")}</span><b>${a.numara || cevir("Numarasız")}</b>${a.sevkKodu && html`<span class="km-sevk-kodu" title=${cevir("Sevkiyat numarası")}>${a.sevkKodu}</span>`}</span>
           <span class="km-cipler">${S.ambalajKlipsleri(bag.d, a.id).map((k) => html`<${KlipsCip} key=${k.id} k=${k} cakisan=${c.has(k.numara)} />`)}</span>
         </button>`)}</div>` : html`<p class="soluk" style="margin:0">${cevir("Bu sevkiyata henüz klips girilmedi.")}</p>`}
       <div class="km-satir-alt" style="margin-top:10px">
@@ -448,11 +576,45 @@
   /* Satış'ın üst aramasında klips numarasıyla sevkiyat bulmak için. */
   function klipsAra(q) {
     if (!bag.d) return [];
-    return bag.d.kayitlar('klips').filter((k) => k.ambalaj && ara(k.numara, q)).map((k) => {
+    const klipsler = bag.d.kayitlar('klips').filter((k) => k.ambalaj && ara(k.numara, q)).map((k) => {
       const a = bag.d.kayit('ambalaj', k.ambalaj);
-      return a && { tur: 'Klips', ad: k.numara, ek: [a.numara, a.sevkNo, a.firma].filter(Boolean).join(' · '), fn: () => ambalajAc(a) };
+      return a && { tur: 'Klips', ad: k.numara, ek: [a.numara, a.sevkKodu, a.sevkNo, a.firma].filter(Boolean).join(' · '), fn: () => ambalajAc(a) };
     }).filter(Boolean);
+    // Müşteri sevkiyat numarasını söylerse ambalajın stok numarası ve geçmişi bulunur.
+    const kodlar = bag.d.kayitlar('ambalaj').filter((a) => a.sevkKodu && ara(a.sevkKodu, q))
+      .map((a) => ({ tur: 'Sevkiyat numarası', ad: a.sevkKodu, ek: [a.numara, a.sevkNo, a.firma].filter(Boolean).join(' · '), fn: () => ambalajAc(a) }));
+    return [...kodlar, ...klipsler];
   }
 
-  NT.klipsUI = { depo, sil, bag, bagBaslat, FormAlt, TakanSec, useSevkler, KlipsCip, KartIzgara, sevkKalemleri, klipsTak, klipsTakSevk, ambalajAc, satisIcinKur, SevkKlipsListesi, SevkKlipsPenceresi, KlipsDugmesi, klipsAra, sevkAmbalajDetaylari, turCevir };
+  /* Kamil 21.12: klipssiz ürün fabrikadan çıkmaz. Yola çıkarken Satış çağırır. ambalajlar: yola çıkan ambalajlar
+     ({ no, ambalaj }, stoğa bağlı siparişte Üretim Stoku'ndan); yoksa (stoğa bağlı olmayan eski sipariş) kalem adedi kadar
+     klipsli ambalaj aranır. Klips takılmamış ambalajların adlarını döner; boşsa yola çıkabilir. */
+  async function klipsEksikleri(s, ambalajlar) {
+    await bagBaslat();
+    if (!bag.d) throw Error(cevir('Klips kayıtları okunamadı; klipsler doğrulanmadan sevkiyat yola çıkamaz. Bağlantıyı kontrol edip sayfayı yenileyin, sonra yeniden deneyin.'));
+    const l = sevkinKayitlari(bag.d, s);
+    const takili = (a) => takiliKlips(bag.d, a).length > 0;
+    let eksik;
+    if ((ambalajlar || []).length) {
+      eksik = ambalajlar.filter((p) => !l.some((a) => stokKod(a.stokNo || a.numara) === stokKod(p.no) && takili(a)))
+        .map((p) => paketAdi({ numara: p.no, ambalaj: p.ambalaj }));
+    } else {
+      const gerek = (s.kalemler || []).reduce((t, k) => t + (k.ambalaj === 'Dökme' ? 1 : Math.max(0, Math.floor(Number(k.adet) || 0))), 0);
+      const olan = l.filter(takili).length;
+      eksik = olan >= gerek ? [] : [NT.dil.m('{0} ambalajdan {1} tanesi', gerek, gerek - olan)];
+    }
+    // 2.10'dan önce klips takılmış ambalajın sevkiyat numarası yoksa yola çıkmadan sistem verir.
+    const kodsuz = eksik.length ? [] : l.filter((a) => takili(a) && !a.sevkKodu);
+    if (kodsuz.length) {
+      const kodlar = sevkKoduUret(bag.d, kodsuz.length);
+      await bag.d.kaydet(kodsuz.map((a, i) => ({ c: 'ambalaj', k: a.id, v: { sevkKodu: kodlar[i] } })));
+    }
+    return eksik;
+  }
+  function klipsEngeli(eksik) {
+    const ilk = eksik.slice(0, 8).join(', ') + (eksik.length > 8 ? ' ' + NT.dil.m('ve {0} ambalaj daha', eksik.length - 8) : '');
+    return NT.dil.m('Klipssiz ürün fabrikadan çıkamaz. Klips takılmamış: {0}. Karttaki “Klips” düğmesinden bu ambalajları seçip klips takın, sonra yeniden Yolda’ya geçin.', ilk);
+  }
+
+  NT.klipsUI = { stokKod, stokBagli, sevkKoduUret, sevkPaketleri, klipsEksikleri, klipsEngeli, depo, sil, bag, bagBaslat, FormAlt, TakanSec, useSevkler, KlipsCip, KartIzgara, sevkKalemleri, klipsTak, klipsTakSevk, ambalajAc, satisIcinKur, SevkKlipsListesi, SevkKlipsPenceresi, KlipsDugmesi, klipsAra, sevkAmbalajDetaylari, turCevir };
 })();

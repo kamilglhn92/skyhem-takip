@@ -27,6 +27,8 @@
   const acikIbc = (i) => i?.ambalaj === 'IBC' && acikAmbalaj(i);
   /* Ürün adı eşleşmesi boşluğa duyarsızdır: "Ecosky3103" ile "Ecosky 3103" aynı üründür (İş 077). */
   const urunKod = (v) => kod(v).replace(/\s+/g, '');
+  // 2.10: bilinen ürün boşluk/harf farkıyla yazılsa da kayıtlı adıyla saklanır ("Ecosky3103" → "Ecosky 3103").
+  const urunAdi = (v) => urunler.find((u) => urunKod(u) === urunKod(v)) || String(v ?? '').trim();
   /* Geri al (İş 077): kayıt silinmez, "geri_al" hareketi hedef hareketi hesaptan çıkarır. Sunucu aynı kuralları uygular. */
   const geriAlinabilirTurler = ['giris', 'dolum', 'acilis_ibc', 'ibc_tamamla', 'ibc_dolum', 'sayim'];
   function olayAnahtarlari(h) {
@@ -444,5 +446,5 @@
   }
   /* Dolu stokta (sevk edilmemiş) olan numaralar; aynı numarayla yeniden dolum yapılamaz. */
   const kullanimda = (s, nolar) => nolar.filter((no) => { const i = s.ibcler.get(kod(no)); return i && i.durum !== 'sevk'; });
-  NT.uretimStoku = { konumlar, cinsler, urunler, kod, batchKod, batchGoster, ayniListe, tankId, uretimId, gram, seri, toplam, hesapla, dogrula, sonrakiNo, kullanimda, acikIbcSiniri, acikIbc, acikSinirlar, acikSinir, acikAmbalaj, urunKod, geriAlSorunu, geriAlinabilirTurler };
+  NT.uretimStoku = { konumlar, cinsler, urunler, kod, batchKod, batchGoster, ayniListe, urunAdi, tankId, uretimId, gram, seri, toplam, hesapla, dogrula, sonrakiNo, kullanimda, acikIbcSiniri, acikIbc, acikSinirlar, acikSinir, acikAmbalaj, urunKod, geriAlSorunu, geriAlinabilirTurler };
 })(typeof window !== 'undefined' ? window : globalThis);

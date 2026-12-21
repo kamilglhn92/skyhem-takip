@@ -58,6 +58,13 @@
     if (s.stokPlan && sonraki === 'Yolda' && !S.satildi(s)) {
       try { stokAlanlari = await stokSevkAlanlari(s); } catch (e) { bildir(cevir(stokHatasi(e)), { tur: 'hata' }); return; }
     }
+    // Klipssiz ürün fabrikadan çıkamaz (Kamil 21.12): Yolda'ya geçmeden her ambalajda takılı klips aranır.
+    if (sonraki === 'Yolda') {
+      try {
+        const eksikKlips = await NT.klipsUI.klipsEksikleri(s, stokAlanlari?.sevkAmbalajlari || s.sevkAmbalajlari);
+        if (eksikKlips.length) { bildir(NT.klipsUI.klipsEngeli(eksikKlips), { tur: 'hata' }); return; }
+      } catch (e) { bildir(cevir(stokHatasi(e)), { tur: 'hata' }); return; }
+    }
     const eksik = S.belgeZamani({ ...s, durum: sonraki }) ? S.eksikler(s) : [];
     if (eksik.length) {
       const c = await eksikHatirlat(eksik, { evet: NT.dil.m('Yine de “{0}” yap', cevir(sonraki)), hayir: 'Vazgeç', alternatif: 'Belgeleri ekle' });
@@ -86,15 +93,23 @@
     return html`<span class="st-kalem"><${AmbalajCizimi} tur=${k.ambalaj} boyut=${0.8} /><span><b>${k.adet} × ${cevir(k.ambalaj)}</b> ${k.urun}${k.parti ? ' · ' + k.parti : ''}${S.kalemNet(k) > 0 ? html`<small>${kg(S.kalemNet(k))}</small>` : ''}</span></span>`;
   }
   // Klips kayıtları sevkiyata bağlıdır. Kalem bağı yalnız tür/ürün/parti tek bir kalemi gösterdiğinde kurulur.
-  function ambalajlariDagit(kalemler, ambalajlar) {
+  // 2.10: stoktan seçilerek takılan klipste stok kodu (stokNo) vardır; kalem bağı önce siparişin stok planındaki ambalaj numarasıyla kurulur.
+  function ambalajlariDagit(kalemler, ambalajlar, s) {
     const siralar = kalemler.map(() => []);
     const eslesmeyenler = [];
     const norm = (v) => NT.c.kucuk(v).replace(/\s+/g, ' ').trim();
+    const K2 = NT.klipsUI.stokKod;
+    const planlar = s?.stokPlan ? NT.stokAkisi.planKalemleri(s.stokPlan) : [];
+    const planNo = kalemler.map((_, i) => new Set((planlar[i]?.hazir || []).map(K2)));
     for (const a of ambalajlar) {
+      if (a.stokNo) {
+        const i = planNo.findIndex((n) => n.has(K2(a.stokNo)));
+        if (i >= 0) { siralar[i].push(a); continue; }
+      }
       const adaylar = kalemler.flatMap((k, i) => {
         if (NT.klipsUI.turCevir(k.ambalaj) !== a.tur) return [];
         if (a.urun && norm(a.urun) !== norm(k.urun)) return [];
-        if (a.parti && norm(a.parti) !== norm(S.partiYazi(k, false))) return [];
+        if (a.parti && !a.stokNo && norm(a.parti) !== norm(S.partiYazi(k, false))) return [];
         return [i];
       });
       const i = adaylar.length === 1 ? adaylar[0] : -1;
@@ -109,6 +124,7 @@
     const takili = a?.klipsler.filter((k) => k.durum === 'takili') || [];
     return html`<div class="st-ambalaj-klips-ozet">
       <strong>${a?.numara || cevir('Ambalaj numarası kayıtlı değil', 'No container number recorded')}</strong>
+      ${a?.sevkKodu && html`<small>${cevir('Sevkiyat numarası', 'Shipping number')}: <b class="mono">${a.sevkKodu}</b></small>`}
       ${takili.length ? html`<div class="st-ambalaj-klips">${takili.map((k) => html`<span key=${k.id} class="rozet iyi"><${Ikon} ad="etiket" boyut=${12} />${k.numara}</span>`)}</div>`
         : html`<small>${cevir('Takılı klips kaydı yok', 'No active seals recorded')}</small>`}
     </div>`;
@@ -136,7 +152,7 @@
         const tip = cevir(a?.tur || tur || 'Ambalaj');
         const ad = a?.numara || `${tip} ${i + 1}`;
         return html`<button key=${a?.id || i} type="button" class="st-ambalaj-birim" aria-expanded=${acik === i}
-          aria-label=${`${ad} · ${NT.dil.m('{0} klips', n)}`}
+          aria-label=${`${ad}${a?.sevkKodu ? ' · ' + a.sevkKodu : ''} · ${NT.dil.m('{0} klips', n)}`}
           onPointerEnter=${(e) => e.pointerType !== 'touch' && popup(e, i)} onPointerLeave=${() => setOnizle(null)}
           onFocus=${(e) => popup(e, i)} onBlur=${() => setOnizle(null)}
           onClick=${() => { setOnizle(null); setAcik(acik === i ? null : i); }}>
@@ -153,7 +169,7 @@
         <${AmbalajKlipsOzeti} a=${secili} />
         ${secili && html`
           <${DetayBolumu} baslik=${cevir('Ambalaj bilgileri', 'Container details')}
-            alanlar=${[[cevir('Ambalaj türü'), cevir(secili.tur)], [cevir('Ürün'), secili.urun], [cevir('Parti'), secili.parti],
+            alanlar=${[[cevir('Ambalaj türü'), cevir(secili.tur)], [cevir('Sevkiyat numarası', 'Shipping number'), secili.sevkKodu], [cevir('Ürün'), secili.urun], [cevir('Parti'), secili.parti],
               [cevir('Tarih'), secili.tarih && tarihYaz(secili.tarih)], [cevir('Takan'), secili.takan],
               [cevir('Not'), secili.notlar, true]]}
             belgeler=${[[cevir('Ekler'), secili.ekler]]} />
@@ -171,7 +187,7 @@
   function SevkDetayi({ s, kapat }) {
     const { bag, bagBaslat, sevkAmbalajDetaylari } = NT.klipsUI;
     useEffect(() => { bagBaslat(); }, []);
-    const { siralar, eslesmeyenler } = ambalajlariDagit(s.kalemler || [], sevkAmbalajDetaylari(s));
+    const { siralar, eslesmeyenler } = ambalajlariDagit(s.kalemler || [], sevkAmbalajDetaylari(s), s);
     const { KayitDetay, DetayBolumu } = NT.ui;
     const baslik = [s.no, s.firma].filter(Boolean).join(' · ');
     const bilgiler = [
@@ -637,6 +653,11 @@
           birimFiyat: fiyatAcik ? sayi(f.birimFiyat) || '' : '', paraBirimi: f.paraBirimi, notlar: f.notlar, ekler: f.ekler,
           ...(stokAlanlari.sevkAmbalajlari ? { sevkAmbalajlari: stokAlanlari.sevkAmbalajlari } : {}),
         };
+        // Klipssiz ürün fabrikadan çıkamaz (Kamil 21.12): kayıt Yolda'ya ya da ötesine ilk kez geçerken klipsler denetlenir.
+        if (yer >= 2 && (!kayit || S.DURUMLAR.indexOf(kayit.durum) < 2)) {
+          const eksikKlips = await NT.klipsUI.klipsEksikleri({ ...(kayit || {}), kalemler }, stokAlanlari.sevkAmbalajlari || kayit?.sevkAmbalajlari);
+          if (eksikKlips.length) throw Error(NT.klipsUI.klipsEngeli(eksikKlips));
+        }
         // Eski kayıtlarda belge yerine yazılmış numaralar silinmez.
         for (const a of ['coaNo', 'irsaliyeNo', 'faturaNo']) if (String(f[a] || '').trim()) v[a] = String(f[a]).trim();
         // Firma adı kayıtlı bir müşteriyle eşleşiyorsa ona bağlanır; eşleşmiyorsa yeni müşteri oluşturulur.

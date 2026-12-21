@@ -5,11 +5,11 @@
   const kod = S.kod;
   const bag = (id) => 'EMIR/' + id;
   const gruplar = (k) => (k.karisim?.length ? k.karisim.map((p) => p.parti) : k.parti ? [k.parti] : []).map(kod).sort();
-  const eslesir = (k, urun, partiler) => kod(k.urun) === kod(urun) && (!gruplar(k).length ||
+  const eslesir = (k, urun, partiler) => S.urunKod(k.urun) === S.urunKod(urun) && (!gruplar(k).length ||
     JSON.stringify(gruplar(k)) === JSON.stringify([...partiler].map(kod).sort()));
   /* Aynı ürün stokta var ama batch yazısı siparişle aynı değilse, stoktaki batch yazıları (kullanıcıya neden eşleşmediğini göstermek için). */
   const farkliBatchler = (stok, k) => {
-    const ayni = (urun) => kod(urun) === kod(k.urun);
+    const ayni = (urun) => S.urunKod(urun) === S.urunKod(k.urun);
     const yazi = (p) => [...p].map(S.batchGoster).join(' + ');
     return [...new Set([
       ...[...stok.ibcler.values()].filter((i) => i.durum === 'serbest' && i.ambalaj === k.ambalaj && ayni(i.urun) && !eslesir(k, i.urun, i.partiler)).map((i) => yazi(i.partiler)),
@@ -200,7 +200,7 @@
           bosIbcKonum: secim.bosKonum, numuneNo: v.no };
         const sorun = S.dogrula(s, h);
         if (sorun) throw Error(sorun);
-        if (kod(v.urun) !== kod(kaynak.urun) || !S.ayniListe(secim.partiler, kaynak.partiler)) {
+        if (S.urunKod(v.urun) !== S.urunKod(kaynak.urun) || !S.ayniListe(secim.partiler, kaynak.partiler)) {
           throw Error('Kaynak IBC’nin ürünü veya batch bilgisi değişti. Dolumu tekrar kontrol edin.');
         }
         const ne = d.olayOlustur(ops), se = stok.olayOlustur([{ c: 'stok', k: NT.c.uid(16), v: h }]);
@@ -227,7 +227,7 @@
     const sonraki = {...s,...v}, net = NT.satis.kalemNet;
     if (!destekler(sonraki) || sonraki.kalemler.length !== s.kalemler.length || sonraki.kalemler.some((yeni, i) => {
       const k = s.kalemler[i];
-      return kod(yeni.urun) !== kod(k.urun) || yeni.ambalaj !== k.ambalaj || +yeni.adet !== +k.adet || JSON.stringify(gruplar(yeni)) !== JSON.stringify(gruplar(k));
+      return S.urunKod(yeni.urun) !== S.urunKod(k.urun) || yeni.ambalaj !== k.ambalaj || +yeni.adet !== +k.adet || JSON.stringify(gruplar(yeni)) !== JSON.stringify(gruplar(k));
     })) throw Error('Bağlı siparişin ürün ve ambalaj bilgileri değiştirilemez.');
     const gitti = gitmis(s), cikis = gitmis(sonraki);
     if (gitti && s.kalemler.some((k, i) => net(k) !== net(sonraki.kalemler[i]))) throw Error('Sevk net kg ile seçilen ambalajların toplamı uyuşmuyor.');
