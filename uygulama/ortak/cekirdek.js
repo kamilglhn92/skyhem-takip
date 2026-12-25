@@ -122,7 +122,7 @@
   /* Sessiz düzeltmeler (yayin-sureci.md › Sessiz düzeltme): iç sayacı artırır ama kullanıcıya önceki sürüm numarasıyla görünür;
      sonraki sürümlerin numarası da kaymaz. Her sessiz düzeltmede o iç sürüm numarası buraya eklenir. */
   /* 38 (klips, 2.10) kullanıcıya duyurulmadı; 39 herkesin 2.11 dediği paket olduğundan 38 sayılır ve 39 = 2.11 görünür. */
-  const SESSIZ_DUZELTMELER = [27, 28, 31, 33, 37];
+  const SESSIZ_DUZELTMELER = [27, 28, 31, 33, 37, 40];
   const surumYaz = (sayac) => {
     const n = sayac - SESSIZ_DUZELTMELER.filter((s) => s <= sayac).length;
     if (n >= 23) return `2.${n - 23}`;
