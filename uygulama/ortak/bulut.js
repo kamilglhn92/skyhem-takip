@@ -521,14 +521,26 @@
   const islemKayitlariniOku = (sorgu) => istek('', 'islem_kaydi?' + sorgu);
   const izinTalebiDuzenle = (anahtar,bilgiler) => istek('', 'rpc/izin_talebi_duzenle', { method:'POST', govde:{anahtar,bilgiler} });
   const uretimFormlariniOku = () => istek('', 'uretim_form_sablonlari?select=kod,ad,excel_adi,sayfa_sayisi,onizleme_veri&order=kod');
+  /* 2.11 Personel › Formlar: 01 KALİTE-EYS'teki boş formlar (grup 'genel' | 'bakim'); hesabı olan herkes okur.
+     Orijinal dosya Excel ya da Word olabilir (kaynak_tur), yazdırmalık PDF her formda vardır. */
+  const personelFormlariniOku = () => istek('', 'personel_form_sablonlari?select=kod,ad,grup,sira,kaynak_adi,sayfa_sayisi,onizleme_veri&order=sira,kod');
   const tedarikTalepDurumu = (anahtarlar) => istek('', 'rpc/tedarik_talep_durumu', { method:'POST', govde:{anahtarlar} });
-  async function uretimFormuOku(kod, excel = false) {
+  async function formSablonuOku(tablo, kod, excel) {
     const alan = excel ? 'excel_veri' : 'pdf_veri';
-    const [form] = await istek('', 'uretim_form_sablonlari?select=' + alan + '&kod=eq.' + encodeURIComponent(kod));
+    const [form] = await istek('', tablo + '?select=' + alan + '&kod=eq.' + encodeURIComponent(kod));
     if (!form) throw hataYap('Form bulunamadı.', 'NotFoundError');
     const dosya = Uint8Array.from(atob(form[alan]), (karakter) => karakter.charCodeAt(0));
     const tur = excel ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'application/pdf';
     return new Blob([dosya], { type: tur });
+  }
+  const uretimFormuOku = (kod, excel = false) => formSablonuOku('uretim_form_sablonlari', kod, excel);
+  async function personelFormuOku(kod, kaynak = false) {
+    const alan = kaynak ? 'kaynak_veri,kaynak_tur' : 'pdf_veri';
+    const [form] = await istek('', 'personel_form_sablonlari?select=' + alan + '&kod=eq.' + encodeURIComponent(kod));
+    if (!form) throw hataYap('Form bulunamadı.', 'NotFoundError');
+    const veri = kaynak ? form.kaynak_veri : form.pdf_veri;
+    const dosya = Uint8Array.from(atob(veri), (karakter) => karakter.charCodeAt(0));
+    return new Blob([dosya], { type: kaynak ? form.kaynak_tur : 'application/pdf' });
   }
 
   /* ---------------- Telefon bildirimi (2.7, Yusuf Yılmaz'ın önerisi; context/kararlar.md 2026-12-07) ----------------
@@ -600,5 +612,5 @@
   if (typeof window !== 'undefined') setTimeout(() => telefonBildirimi.esitle(), 5000);
 
   NT.telefonBildirimi = telefonBildirimi;
-  NT.bulut = { kodDogrula, sunucuHatasi, SUNUCU, uygulamaOnerisiYaz, uygulamaOnerileriniOku, uygulamaOnerisiKarar, uygulamaOnerisiSil, surumOkunduMu, surumOkunduYaz, surumNotlari, surumHedefliNotlari, islemKayitlariniOku, izinTalebiDuzenle, uretimFormlariniOku, uretimFormuOku, tedarikTalepDurumu };
+  NT.bulut = { kodDogrula, sunucuHatasi, SUNUCU, uygulamaOnerisiYaz, uygulamaOnerileriniOku, uygulamaOnerisiKarar, uygulamaOnerisiSil, surumOkunduMu, surumOkunduYaz, surumNotlari, surumHedefliNotlari, islemKayitlariniOku, izinTalebiDuzenle, uretimFormlariniOku, uretimFormuOku, personelFormlariniOku, personelFormuOku, tedarikTalepDurumu };
 })();

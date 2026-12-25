@@ -578,6 +578,91 @@
     <//>`;
   }
 
+  /* ---------------- Formlar (2.11, Kamil isteği 2026-12-21) ----------------
+     01 KALİTE-EYS'teki boş formlar. Kod ve ad birlikte yazılır (personel kodlardan ayırt edemeyebilir). Görünüm Üretim › Üretim Formları
+     gibidir: önizleme, "Aç ve yazdır" (PDF, tarayıcının yazdırma penceresi) ve orijinal Excel. Bakım formları ayrı grupta.
+     Dosyalar sunucuda personel_form_sablonlari tablosunda (araclar/supabase/surum-2-11-personel-formlari.sql, veri
+     araclar/personel-formlari-hazirla.py ile Excel'lerden üretilir). Hesabı olan herkes okur; sunumda örnek liste, dosya açılmaz. */
+  const FORM_GRUPLARI = [['genel', 'Genel formlar', 'General forms'], ['bakim', 'Bakım formları', 'Maintenance forms']];
+  function FormListesi() {
+    const [formlar, setFormlar] = useState(null);
+    const [hata, setHata] = useState(false);
+    const [deneme, setDeneme] = useState(0);
+    const [acilan, setAcilan] = useState(null);
+    const [sorgu, setSorgu] = useState('');
+    useEffect(() => {
+      let etkin = true;
+      (DEMO ? Promise.resolve(NT.personelDemo.FORMLAR || []) : NT.bulut.personelFormlariniOku())
+        .then((liste) => { if (etkin) setFormlar(liste); })
+        .catch(() => { if (etkin) setHata(true); });
+      return () => { etkin = false; };
+    }, [deneme]);
+
+    async function dosyaAc(form, excel) {
+      if (DEMO) { bildir(c('Sunumda form dosyası açılmaz; kişisel hesapla girince açılır.', 'Form files do not open in the demo; sign in to open them.')); return; }
+      let pencere;
+      setAcilan(form.kod);
+      try {
+        if (!excel) {
+          pencere = window.open('about:blank', '_blank');
+          if (pencere) pencere.opener = null;
+        }
+        const dosya = await NT.bulut.personelFormuOku(form.kod, excel);
+        if (!pencere || pencere.closed) {
+          NT.c.indir(excel ? form.kaynak_adi : form.kod + '.pdf', dosya);
+          return;
+        }
+        const adres = URL.createObjectURL(dosya);
+        pencere.location.replace(adres);
+        setTimeout(() => URL.revokeObjectURL(adres), 60_000);
+      } catch {
+        pencere?.close();
+        bildir(c('Form açılamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.', 'Could not open the form. Check your connection and try again.'), { tur: 'hata' });
+      } finally {
+        setAcilan(null);
+      }
+    }
+
+    if (hata) return html`<div class="pn-form-durum" role="status">
+      <p>${c('Formlar yüklenemedi. İnternet bağlantınızı kontrol edip tekrar deneyin.', 'Could not load the forms. Check your connection and try again.')}</p>
+      <button class="d" type="button" onClick=${() => { setHata(false); setDeneme((n) => n + 1); }}>${c('Tekrar dene', 'Try again')}</button></div>`;
+    if (!formlar) return html`<p class="pn-form-durum" role="status">${c('Yükleniyor…', 'Loading…')}</p>`;
+    if (!formlar.length) return html`<${BosDurum} ikon="belge" baslik=${c('Henüz yazdırılabilir form yok.', 'No printable forms yet.')} />`;
+    const gorunen = formlar.filter((f) => !sorgu || ara(`${f.kod} ${f.ad}`, sorgu));
+    return html`<div class="pn-formlar">
+      ${formlar.length > 6 && html`<input class="girdi pn-form-ara" type="search" value=${sorgu} onInput=${(e) => setSorgu(e.target.value)}
+        placeholder=${c('Form ara: kod ya da ad (ör. FR-031, bakım)', 'Search forms: code or name')} aria-label=${c('Form ara', 'Search forms')} />`}
+      ${!gorunen.length && html`<p class="soluk">${c('Aramaya uyan form yok.', 'No forms match the search.')}</p>`}
+      ${FORM_GRUPLARI.map(([grup, ad, en]) => {
+        const l = gorunen.filter((f) => (f.grup === 'bakim' ? 'bakim' : 'genel') === grup);
+        return l.length > 0 && html`<section class="pn-form-grup" key=${grup} data-grup=${grup}>
+          <h3>${c(ad, en)} <span class="rozet">${l.length}</span></h3>
+          <div class="pn-form-izgara">${l.map((form) => html`<article class="pn-form-kart" key=${form.kod} data-kod=${form.kod}>
+            <div class="pn-form-baslik"><b>${form.kod}</b><span>${form.ad}</span>
+              ${form.sayfa_sayisi > 1 && html`<small class="soluk">${cm('{0} sayfa', '{0} pages', form.sayfa_sayisi)}</small>`}</div>
+            <button class="pn-form-onizleme" type="button" aria-label=${cm('{0} önizlemesini aç', 'Open preview for {0}', form.kod)}
+              disabled=${acilan !== null} onClick=${() => dosyaAc(form, false)}>
+              ${form.onizleme_veri ? html`<img src=${'data:image/jpeg;base64,' + form.onizleme_veri} alt="" loading="lazy" decoding="async" />`
+                : html`<span class="pn-form-yer" aria-hidden="true"><${Ikon} ad="belge" boyut=${42} /></span>`}
+            </button>
+            <div class="dugmeler">
+              <button class="d ana-d" type="button" disabled=${acilan !== null} onClick=${() => dosyaAc(form, false)}><${Ikon} ad="yazici" boyut=${16} />${c('Aç ve yazdır', 'Open and print')}</button>
+              <button class="d" type="button" disabled=${acilan !== null} onClick=${() => dosyaAc(form, true)}><${Ikon} ad="indir" boyut=${16} />${/\.docx?$/i.test(form.kaynak_adi || '') ? c('Word', 'Word') : c('Excel', 'Excel')}</button>
+            </div>
+            ${acilan === form.kod && html`<span class="soluk kucuk" role="status">${c('Yükleniyor…', 'Loading…')}</span>`}
+          </article>`)}</div></section>`;
+      })}</div>`;
+  }
+  function FormlarPenceresi({ kapat }) {
+    return html`<${Modal} genis baslik=${c('Formlar', 'Forms')} kapat=${kapat}>
+      <div class="modal-ic"><p class="soluk kucuk pn-form-not">${c('Boş formu açın ve PDF görüntüleyicisinden yazdırın. Doldurulan form ilgili birime teslim edilir.', 'Open the blank form and print it from the PDF viewer. Hand the completed form to the relevant department.')}</p>
+        <${FormListesi} /></div><//>`;
+  }
+  function YonetimFormlari() {
+    return html`<${K.Selam} baslik=${c('Formlar', 'Forms')}>${c('Personel panelindeki Formlar kartıyla aynı liste. Boş formu açın ve PDF görüntüleyicisinden yazdırın.', 'The same list as the Forms card on the staff panel. Open the blank form and print it from the PDF viewer.')}<//>
+      <${K.Kart}><div class="kart-ic"><${FormListesi} /></div><//>`;
+  }
+
   /* ---------------- Personel görünümü (telefon) ---------------- */
   const KARTLAR = [
     /* Sıra: her gün kullanılanlar önde (sekreter değerlendirmesi, 2026-11-13). */
@@ -594,6 +679,8 @@
     /* Yönetim › Yoklama ile aynı kayıt ve kurallar; kişi yalnız kendi yoklamasını görür ve girer (sekreter kararı, 2026-11-17). */
     { id: 'yoklama', arac: 'yoklama', ad: 'Yoklama', en: 'Attendance', alt: 'İzin, rapor ve fazla mesai kayıtlarım', altEn: 'My leave, sick leave and overtime records', ikon: 'takvim',
       ac: () => { location.href = NT.c.adres('yoklama', { kullanici: b.kullanici }) + '&gorunum=personel'; } },
+    /* 2.11 (Kamil, 2026-12-21): boş formlar kod ve adıyla; yazdırılıp kullanılır. Bakım formları ayrı grupta. */
+    { id: 'formlar', ad: 'Formlar', en: 'Forms', alt: 'Boş formu aç, yazdır ve kullan', altEn: 'Open, print and use blank forms', ikon: 'belge', ac: () => K.ac(FormlarPenceresi) },
     { id: 'malzeme', ad: 'Malzeme isteği', en: 'Material request', alt: 'Eldiven, KKD, sarf', altEn: 'Gloves, PPE, supplies', ikon: 'kutu', ac: () => K.ac(MalzemeFormu) },
     { id: 'ariza', ad: 'Arıza bildir', en: 'Report a fault', alt: 'Fotoğrafla, yerinden', altEn: 'With a photo, on the spot', ikon: 'ayar', ac: () => K.ac(ArizaFormu) },
     { id: 'ramak', ad: 'Ramak kala', en: 'Near miss', alt: 'İsimsiz gönderilebilir', altEn: 'Can be anonymous', ikon: 'uyari', ac: () => K.ac(BildirimFormu, { ramak: true }) },
@@ -835,6 +922,7 @@
       numune: modulDurumu(numune) || (emirler.length ? cm('{0} açık iş emri', '{0} open work order(s)', emirler.length) : c('Açık iş emri yok', 'No open work orders')),
       yemek: html`<${YemekKartiNotu} />`,
       yoklama: html`<${YoklamaKartiNotu} />`,
+      formlar: c('Yazdırılabilir kalite ve bakım formları', 'Printable quality and maintenance forms'),
       izin: talepOzeti('izin'),
       malzeme: talepOzeti('malzeme'),
       ariza: talepOzeti('ariza'),
@@ -1199,9 +1287,10 @@
         ...(NT.islemKaydi.yetkili() ? [{ id:'islemler', ad:'İşlem kaydı', ikon:'liste' }] : []),
         { id: 'taleplerim', ad: 'Taleplerim', ikon: 'kisi', sayac: (d) => P.benimTaleplerim(d, b.kullanici).filter((t) => t.durum === 'bekliyor').length },
         { id: 'bildirimlerim', ad: 'Bildirdiklerim', ikon: 'bilgi' },
+        { id: 'formlar', ad: 'Formlar', ikon: 'belge' },
         { id: 'ayarlar', ad: 'Ayarlar', ikon: 'ayar' },
-      ].filter((s) => (onayli ? s.id !== 'bildirimlerim' : ['emirler', 'taleplerim', 'bildirimlerim', 'ayarlar'].includes(s.id))),
-      sayfalar: { emirler: IsEmriMerkezi, onaylar: Onaylar, talepler: TumTalepler, bildirimler: TumBildirimler, izin: IzinDurumu, islemler: NT.islemKaydi.Ekran, taleplerim: YonetimTaleplerim, bildirimlerim: YonetimBildirimlerim, ayarlar: () => html`<${K.AyarlarSayfasi} />` },
+      ].filter((s) => (onayli ? s.id !== 'bildirimlerim' : ['emirler', 'taleplerim', 'bildirimlerim', 'formlar', 'ayarlar'].includes(s.id))),
+      sayfalar: { emirler: IsEmriMerkezi, onaylar: Onaylar, talepler: TumTalepler, bildirimler: TumBildirimler, izin: IzinDurumu, islemler: NT.islemKaydi.Ekran, taleplerim: YonetimTaleplerim, bildirimlerim: YonetimBildirimlerim, formlar: YonetimFormlari, ayarlar: () => html`<${K.AyarlarSayfasi} />` },
     });
     return;
   }

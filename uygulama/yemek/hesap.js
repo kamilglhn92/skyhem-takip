@@ -52,6 +52,12 @@
     }
     return ilave;
   }
+  /* Personelin ek yemek / kafe siparişi girebileceği tarihler: bugün ve geriye dönük 1 ay (24.12 → 24.11; ay kısaysa son günü), ileri tarih yok.
+     Sunucu aynı sınırı denetler (araclar/supabase/personel-yemek.sql). */
+  const ekYemekSiniri = (bg) => {
+    const ay = ayKaydir(bg.slice(0, 7), -1);
+    return { ilk: `${ay}-${String(Math.min(+bg.slice(8), ayGunSayisi(ay))).padStart(2, '0')}`, son: bg };
+  };
   const girildiMi = (g) => !!g && (g.yemekYok || OGUNLER.some((o) => g[o.id] !== '' && g[o.id] != null));
   const toplam = (g) => (g ? OGUNLER.reduce((t, o) => t + sayi(g[o.id]), 0) : 0);
 
@@ -231,5 +237,5 @@
     return [ilk, [(NT.dil?.m("Bu ay {0} öğün", ay.toplam) ?? `Bu ay ${ay.toplam} öğün`), kafe && (NT.dil?.m("{0} kafe siparişi", kafe) ?? `${kafe} kafe siparişi`), eksik && (NT.dil?.m("{0} gün girilmedi", eksik) ?? `${eksik} gün girilmedi`), ogleMenu.length && (NT.dil?.m("Öğle: {0}", ogleMenu.slice(0, 2).join(', ')) ?? `Öğle: ${ogleMenu.slice(0, 2).join(', ')}`)].filter(Boolean).join(' · ')];
   }
 
-  NT.yemek = { otoKurallar, otoKural, otoOgle, etkin, personelIlavesi, isGunuSonu, isGunuSay, OGUNLER, MENULU, AY_ADLARI, ayAdi, gunAdi, ayGunSayisi, ayGunleri, ayKaydir, menuAnahtari, menuGunAnahtari, faturaAnahtari, ayar, gun, girildiMi, toplam, eksikMi, eksikGunler, tumEksikler, ayOzet, aylar, oneri, menu, menuGun, yemekler, kesit, sonrakiIsGunu, kafeler, kafeOzet, kafeOnerileri, kafeBirimFiyat, ozet, dikkat };
+  NT.yemek = { otoKurallar, otoKural, otoOgle, etkin, personelIlavesi, ekYemekSiniri, isGunuSonu, isGunuSay, OGUNLER, MENULU, AY_ADLARI, ayAdi, gunAdi, ayGunSayisi, ayGunleri, ayKaydir, menuAnahtari, menuGunAnahtari, faturaAnahtari, ayar, gun, girildiMi, toplam, eksikMi, eksikGunler, tumEksikler, ayOzet, aylar, oneri, menu, menuGun, yemekler, kesit, sonrakiIsGunu, kafeler, kafeOzet, kafeOnerileri, kafeBirimFiyat, ozet, dikkat };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -657,6 +657,40 @@
     if (tur === 'İsotank') return aktif(s).filter((x) => x.tur === 'isotank' && (!cins || x.cins === cins) && uygun(x));
     return [...s.ibcler.values()].filter((x) => x.ambalaj === tur && x.durum !== 'sevk' && uygun(x));
   }
+  /* Güncel stok Excel'i (2.11, Kamil 22.12): Numune rafındaki gibi o anki durum; her dolu ambalaj bir satır, boşlar konum başına adetle.
+     Konum süzülüyse yalnız o konum iner. Sevk edilenler stokta sayılmaz. */
+  const EXCEL_BASLIK = () => [c('Stok grubu'), c('Ambalaj'), c('Ambalaj no'), c('Ürün'), c('Batch'), c('Konum', 'Location', 'Место'), c('Adet'), c('Net kg'), c('Durum'), c('Sipariş / sevkiyat'), c('Kaynak'), c('Dolum tarihi'), c('Not')];
+  const EXCEL_GENISLIK = [20, 14, 20, 16, 26, 18, 8, 12, 18, 22, 34, 13, 44].map((genislik) => ({ genislik }));
+  function excelSatirlari(s, konum = '') {
+    const uygun = (x) => !konum || (x.konum || '?') === konum;
+    const metin = (v, hiza) => ({ v: v ?? '', tur: 'metin', hiza });
+    const sayi = (v) => ({ v: v ?? '', tur: 'sayi' });
+    const sirala = (l) => l.sort((x, y) => kapTurleri.indexOf(x.ambalaj) - kapTurleri.indexOf(y.ambalaj) || (x.urun || '').localeCompare(y.urun || '', 'tr')
+      || (x.no || '').localeCompare(y.no || '', 'tr', { numeric: true }) || (x.konum || '').localeCompare(y.konum || '', 'tr'));
+    const satir = (grup, x) => ({ hucreler: [metin(c(grup)), metin(c(x.ambalaj)), metin(x.no), metin(c(x.urun || '')), metin(x.batch), metin(c(x.konum || 'Konum belirtilmedi')), sayi(x.adet),
+      sayi(x.gram == null ? '' : x.gram / 1000), metin(c(x.durum)), metin(x.siparis), metin(x.kaynak, 'sol'), x.tarih ? { v: x.tarih, tur: 'tarih' } : metin(''), metin(x.not, 'sol')] });
+    const kaynakSatiri = (k) => ({ ambalaj: k.tur === 'isotank' ? 'İsotank' : 'Üretim çıkışı', no: k.tur === 'isotank' ? k.yer : '', urun: k.urun, batch: batchlar(k.partiler.keys()),
+      konum: k.konum, adet: k.tur === 'isotank' ? 1 : null, gram: k.gram, durum: 'Dolu' });
+    const ambalajSatiri = (i) => ({ ambalaj: i.ambalaj, no: i.no, urun: i.urun, batch: batchlar(i.partiler || []), konum: i.konum, adet: 1, gram: i.gram,
+      durum: S.acikIbc(i) ? 'Açık IBC' : S.acikAmbalaj(i) ? 'Açık varil' : durumlar[i.durum], siparis: siparisAdi(i.siparis),
+      kaynak: i.kaynakTur === 'acilis' ? c('Açılış stoku') : kaynakAdi({ tur: i.kaynakTur, yer: i.kaynak }), tarih: i.tarih,
+      not: i.girisler?.length > 1 ? c('Karışım içeriği') + ': ' + i.girisler.map((g) => kg(g.gram) + ' ' + (g.kaynakIbc ? 'IBC ' + g.kaynakIbc : g.kaynak || c('Açılış stoku'))).join(' + ') : '' });
+    const kaynaklar = aktif(s).filter(uygun);
+    return [
+      ...sirala(kaynaklar.filter((k) => k.cins !== 'urun').map(kaynakSatiri)).map((x) => satir('Hammadde', x)),
+      ...sirala([...kaynaklar.filter((k) => k.cins === 'urun').map(kaynakSatiri), ...[...s.ibcler.values()].filter((i) => i.durum !== 'sevk' && uygun(i)).map(ambalajSatiri)]).map((x) => satir('Son ürün', x)),
+      ...sirala([...s.bos.values()].filter(uygun).map((x) => ({ ...x, durum: 'Temiz' }))).map((x) => satir('Temiz boş ambalaj', x)),
+      ...sirala([...s.kirli.values()].filter(uygun).map((x) => ({ ...x, durum: 'Kirli', not: kirliGruplari(x).map((g) => g.adet + ' × ' + c(g.neden || 'Neden yazılmamış')).join(', ') }))).map((x) => satir('Kirli boş ambalaj', x)),
+    ];
+  }
+  function excelIndir(konum = '') {
+    const satirlar = excelSatirlari(veri(), konum);
+    if (!satirlar.length) return bildir(c('Stok kaydı yok'));
+    const yer = konum && '-' + (konum === '?' ? 'konumsuz' : konum.replace(/\s+/g, '-'));
+    K.excel(`uretim-stok${yer}-${bugun()}.xlsx`, { sayfa: 'Üretim Stoku', baslikYukseklik: 30, sutunlar: EXCEL_GENISLIK, baslik: EXCEL_BASLIK(), satirlar });
+  }
+  const ExcelDugmesi = ({ konum }) => html`<button type="button" class="d" onClick=${() => excelIndir(konum)}
+    title=${c('Güncel stok durumu (Excel dosyası)', 'Current stock status (Excel file)', 'Текущие остатки (файл Excel)')}><${Ikon} ad="indir" />Excel</button>`;
   function RafDetayi({ tur, bos, konum, cins, grup, ad, kapat }) {
     const [q, setQ] = useState('');
     const tum = raftakiler(veri(), tur, bos, konum, cins);
@@ -722,6 +756,7 @@
       ${c('Dolu ambalaj')} <b>${doluSayisi}</b> · ${c('Temiz boş ambalaj')} <b>${bosSayisi}</b> · ${c('Kirli')} <b>${kirliSayisi}</b><//>
       <div class="ur-pano-araclar"><${Konum} tumu deger=${konum} degis=${setKonum} /><div class="us-islemler">
       ${yogunSunum && K.yetkili() && html`<a class="d" href=${NT.c.adres('satis',{kullanici:b.kullanici})+'#/sevkiyatlar'}>${c('Satış Takip')}</a>`}
+      <${ExcelDugmesi} konum=${konum} />
       ${dugme('Konum değiştir','sevk',() => konumAc({ ilkKonum: konum }))}
       ${dugme('Boş ambalaj girişi','kutu',() => formAc(BosGiris,{ilkKonum:konum}))}
       ${dugme('Stok girişi','arti',() => girisAc(),true)}</div></div>
@@ -743,7 +778,7 @@
     const grupta = aktif(s).filter((k) => !filtre || k.cins === filtre);
     const kaynaklar = grupta.filter((k) => ara(stokMetni(k), q));
     const dolu = [...s.ibcler.values()].filter((i) => i.durum !== 'sevk');
-    return html`<${K.Selam} bant baslik=${c('Üretim Stoku')} sag=${html`<div class="us-islemler">
+    return html`<${K.Selam} bant baslik=${c('Üretim Stoku')} sag=${html`<div class="us-islemler"><${ExcelDugmesi} />
         ${dugme('Stok girişi', 'arti', () => girisAc(), true)}</div>`}>
       ${c('CTO, gliserin ve son ürün bakiyeleri') }<//>
       <div class="kpi-sira">${Object.entries(S.cinsler).map(([id, ad]) => {

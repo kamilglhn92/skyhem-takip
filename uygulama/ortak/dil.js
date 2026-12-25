@@ -6076,6 +6076,21 @@
     "Süre (Saat)": "Продолжительность (часы)",
     "Süre (saat)": "Продолжительность (часы)",
     "Saat": "Время",
+    // 2.11 Personel › Formlar
+    "Genel formlar": "Общие формы",
+    "Boş formu aç, yazdır ve kullan": "Откройте бланк, распечатайте и заполните",
+    "Yazdırılabilir kalite ve bakım formları": "Бланки качества и обслуживания для печати",
+    "Bakım formları": "Формы технического обслуживания",
+    "Sunumda form dosyası açılmaz; kişisel hesapla girince açılır.": "В демо-режиме файл формы не открывается; войдите в личную учётную запись.",
+    "Form açılamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.": "Не удалось открыть форму. Проверьте подключение к интернету и попробуйте снова.",
+    "Formlar yüklenemedi. İnternet bağlantınızı kontrol edip tekrar deneyin.": "Не удалось загрузить формы. Проверьте подключение к интернету и попробуйте снова.",
+    "Henüz yazdırılabilir form yok.": "Пока нет форм для печати.",
+    "Form ara: kod ya da ad (ör. FR-031, bakım)": "Поиск формы: код или название (напр. FR-031)",
+    "Form ara": "Поиск формы",
+    "Aramaya uyan form yok.": "Нет форм по запросу.",
+    "Word": "Word",
+    "Boş formu açın ve PDF görüntüleyicisinden yazdırın. Doldurulan form ilgili birime teslim edilir.": "Откройте бланк и распечатайте его из просмотрщика PDF. Заполненную форму сдайте в соответствующий отдел.",
+    "Personel panelindeki Formlar kartıyla aynı liste. Boş formu açın ve PDF görüntüleyicisinden yazdırın.": "Тот же список, что и в карточке «Формы» панели персонала. Откройте бланк и распечатайте его из просмотрщика PDF.",
   });
   belgeDiliniUygula();
   window.NT.dil = { t, m, ulkeYaz, useDil, DilSecimi, yerel: () => YERELLER[dil] };

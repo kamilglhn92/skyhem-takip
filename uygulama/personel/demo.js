@@ -90,7 +90,19 @@
       metin: ['Malzeme isteğinde her kalemin birimini seçin. Beden, ölçü veya kullanım yeri gibi bilgiler için kalemin altındaki Not ekle düğmesini kullanın. Yönetim notu ilgili kalemin yanında görür.', 'Choose a unit for each item in a material request. Use Add note for details such as size, dimensions, or where it will be used. Management sees the note beside the item.'] },
   ];
 
-  NT.personelDemo = { PERSONEL, personelMi, depoAc, ORNEK_DUYURULAR };
+  /* 2.11 Formlar sunumu: canlıdaki listenin kod, ad ve grupları (dosyalar ve önizlemeler yalnız canlıda). */
+  const FORMLAR = [
+    ['FR-031', 'Sevkiyat Kontrol Formu'], ['FR-003', 'DÖF Formu (Düzeltici ve Önleyici Faaliyet)'], ['FR-007', 'Malzeme İstek Formu'],
+    ['FR-011', 'Reaksiyon Takip Formu', 2], ['FR-035', 'Proses Takip Formu', 2], ['FR-032', 'Vardiya Devir-Teslim Formu'],
+    ['FR-027', 'Risk Ramak Kala Formu'], ['FR-041', 'İş İzni Formu'], ['FR-033', 'Taşeron-Ziyaretçi Giriş Formu'],
+    ['FR-061', 'Kazan Dairesi Günlük ve Vardiya Kontrol Takvimi', 2],
+  ].map(([kod, ad, sayfa = 1], i) => ({ kod, ad, grup: 'genel', sira: i + 1, kaynak_adi: kod + ' ' + ad + '.xlsx', sayfa_sayisi: sayfa, onizleme_veri: '' }))
+    .concat([
+      ['FR-010', 'Arıza Bildirim Formu'], ['FR-012', 'Bağlantı Ekipmanları Günlük Bakım'], ['FR-013', 'Bağlantı Ekipmanları Periyodik Bakım'],
+      ['FR-016', 'Chiller Günlük Bakım Formu'], ['FR-017', 'Chiller Periyodik Bakım Formu'], ['FR-020', 'Kompresör Günlük Bakım Formu'],
+      ['FR-021', 'Kompresör Periyodik Bakım Formu'], ['FR-022', 'Reaktör Periyodik Bakım Formu'], ['FR-047', 'Ekipman Bakım Formu'],
+    ].map(([kod, ad], i) => ({ kod, ad, grup: 'bakim', sira: 11 + i, kaynak_adi: kod + ' ' + ad + '.xlsx', sayfa_sayisi: 1, onizleme_veri: '' })));
+  NT.personelDemo = { PERSONEL, personelMi, depoAc, ORNEK_DUYURULAR, FORMLAR };
   NT.demo = {
     aktif: new URLSearchParams(location.search).has('demo'),
     async kur(bag) {

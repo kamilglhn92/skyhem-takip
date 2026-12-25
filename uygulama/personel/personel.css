@@ -345,3 +345,21 @@
 .pn-telefon-bildirimi .pn-bildirim-ac { align-self: flex-start; }
 .pn-bildirim-adimlar { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
 .pn-bildirim-adimlar li::marker { font-weight: 700; color: var(--ana, #2e7d32); }
+/* 2.11 Formlar: boş kalite ve bakım formları (Üretim › Üretim Formları görünümü). */
+.pn-formlar { display: flex; flex-direction: column; gap: 18px; }
+.pn-form-ara { width: 100%; }
+.pn-form-not { margin: 0 0 12px; }
+.pn-form-durum { padding: 8px 0; }
+.pn-form-grup h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 16px; }
+.pn-form-grup[data-grup="bakim"] h3 { padding-top: 14px; border-top: 1px solid var(--cizgi); }
+.pn-form-izgara { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 12px; }
+.pn-form-kart { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--cizgi); border-radius: 12px; background: var(--yuzey, #fff); }
+.pn-form-baslik { display: flex; flex-direction: column; gap: 2px; min-height: 3.6em; }
+.pn-form-baslik b { font-size: 13px; letter-spacing: .02em; color: var(--ana, #2e7d32); }
+.pn-form-baslik span { font-weight: 600; line-height: 1.3; }
+.pn-form-onizleme { display: block; width: 100%; padding: 8px; border: 1px solid var(--cizgi); border-radius: 8px; background: var(--zemin); cursor: zoom-in; }
+.pn-form-onizleme:disabled { cursor: wait; }
+.pn-form-onizleme img { display: block; width: 100%; height: 170px; object-fit: contain; }
+.pn-form-yer { display: grid; place-items: center; height: 170px; color: var(--ikincil); }
+.pn-form-kart .dugmeler { display: flex; flex-wrap: wrap; gap: 8px; }
+.pn-form-kart .dugmeler .ana-d { flex: 1; }

@@ -637,20 +637,61 @@
       <div class="modal-ic form-izgara">${Y.MENULU.map((o) => html`<div class="s6"><${MenuKutusu} tarih=${tarih} ogun=${o.id} /></div>`)}</div><//>`;
   }
 
-  function PersonelYemekFormu({ tarih, tur, kayit, yonetim = false, kapat }) {
+  /* Kişinin seçilen gündeki kendi ek öğünü; o güne kayıt yoksa null. */
+  async function ekOgunAl(tarih) {
+    const k = yemekSunumu ? depo().kayit('personel_ogun', 'sunum:' + tarih) : await depo().rpc('personel_yemek_bugun', { gun: tarih });
+    return k && k.tarih ? { ogle: k.ogle ?? 0, kahvalti: k.kahvalti ?? 0, aksam: k.aksam ?? 0, notlar: k.notlar || '' } : null;
+  }
+  const BOS_EK_OGUN = { ogle: 0, kahvalti: 0, aksam: 0, notlar: '' };
+  /* Tarih girilebilir değilse neden + ne yapmalı; uygunsa boş. */
+  function ekTarihHatasi(tarih) {
+    const { ilk, son } = Y.ekYemekSiniri(sahaTarihi());
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(tarih)) return cevir('Tarih seçilmedi. Yemeğin alındığı günü seçin.', 'No date chosen. Choose the day of the meal.', 'Дата не выбрана. Выберите день питания.');
+    if (tarih > son) return cevir('İleri tarihe kayıt girilemez. Bugünü ya da son 1 ay içinden bir günü seçin.', 'Entries cannot be made for future dates. Choose today or a day within the last month.', 'Нельзя внести запись на будущую дату. Выберите сегодня или день за последний месяц.');
+    if (tarih < ilk) return `${cevir('Geçmişe dönük en çok 1 ay girilebilir. Daha eskisi için yönetime başvurun. Seçilebilecek en eski gün:', 'You can go back at most 1 month. Ask management for anything older. Earliest day available:', 'Можно внести запись не более чем за 1 месяц назад. По более ранним дням обратитесь к руководству. Самая ранняя дата:')} ${tarihYaz(ilk)}`;
+    return '';
+  }
+
+  function PersonelYemekFormu({ tarih: ilkTarih, tur, kayit, yonetim = false, kapat }) {
     const ogun = tur === 'ogun';
-    const [f, setF] = useState(() => ({ ogle: 0, kahvalti: 0, aksam: 0, urun: '', adet: 1, notlar: '', ...kayit }));
+    const [tarih, setTarih] = useState(ilkTarih);
+    const [f, setF] = useState(() => ({ ...BOS_EK_OGUN, urun: '', adet: 1, ...kayit }));
+    // Öğünde kayıt gün başına tektir: hazir = kaydı okunmuş gün. Okunmadan kaydedilirse o günün eski kaydı görülmeden ezilir.
+    const [hazir, setHazir] = useState(ilkTarih);
+    const [onceki, setOnceki] = useState(!!kayit);
+    const elle = useRef(false);
+    const sonSecim = useRef(ilkTarih);
     const [mesgul, setMesgul] = useState(false);
     const [hata, setHata] = useState('');
     const istek = useRef(null);
-    const alan = (id) => (e) => setF((onceki) => ({ ...onceki, [id]: e.target.value }));
+    const alan = (id) => (e) => { elle.current = true; setF((p) => ({ ...p, [id]: e.target.value })); };
+    async function tarihSec(yeni) {
+      setTarih(yeni);
+      sonSecim.current = yeni;
+      const neden = ekTarihHatasi(yeni);
+      setHata(neden);
+      if (!ogun || neden || yeni === hazir) return;
+      try {
+        const k = await ekOgunAl(yeni);
+        if (sonSecim.current !== yeni) return;
+        // O günün kaydı varsa o açılır; yoksa yeni yazılmış adetler korunur, önceki günden okunanlar taşınmaz.
+        if (k || !elle.current) { setF((p) => ({ ...p, ...(k || BOS_EK_OGUN) })); elle.current = false; }
+        setOnceki(!!k);
+        setHazir(yeni);
+      } catch {
+        if (sonSecim.current !== yeni) return;
+        setTarih(hazir);
+        sonSecim.current = hazir;
+        setHata(cevir('Seçtiğiniz tarihin kaydı açılamadı, önceki tarihe dönüldü. Bağlantınızı kontrol edip tarihi yeniden seçin.', 'Could not open the entry for the chosen date, so the previous date is shown. Check your connection and choose the date again.', 'Не удалось открыть запись за выбранную дату, возвращена предыдущая дата. Проверьте соединение и выберите дату ещё раз.'));
+      }
+    }
+    const okunuyor = ogun && !yonetim && tarih !== hazir;
     async function kaydet(e) {
       e.preventDefault();
       if (mesgul) return;
-      if (!yonetim && tarih !== sahaTarihi()) {
-        setHata(cevir('Gün değişti. Bugünün formunu yeniden açın.', 'The day changed. Reopen the form for today.', 'Наступил новый день. Откройте форму заново.'));
-        return;
-      }
+      const neden = yonetim ? '' : ekTarihHatasi(tarih);
+      if (neden) { setHata(neden); return; }
+      if (okunuyor) return;
       if (!ogun && !f.urun.trim()) {
         setHata(cevir('Ürün adını girin.', 'Enter the item name.', 'Введите название блюда.'));
         return;
@@ -668,23 +709,27 @@
           istek.current ||= crypto.randomUUID();
           await depo().rpc('personel_yemek_kaydet', { gun: tarih, istek: istek.current, tur, ...veri, urun: f.urun, adet: +f.adet, notlar: f.notlar.trim() });
         }
-        bildir(cevir('Kaydedildi.', 'Saved.'));
+        bildir(NT.dil.m('{0} kaydedildi · {1}', tarihYaz(tarih), ogun ? ogunYazi(veri) : cevir('Kafe siparişi')));
         kapat();
-      } catch {
-        setHata(cevir('Kayıt doğrulanamadı. Aynı bilgilerle tekrar deneyin.', 'Could not confirm the save. Retry with the same details.', 'Не удалось подтвердить сохранение. Повторите с теми же данными.'));
+      } catch (e) {
+        setHata(e?.red ? [cevir(e.message), e.ipucu && cevir(e.ipucu)].filter(Boolean).join(' ') : cevir('Kayıt doğrulanamadı. Aynı bilgilerle tekrar deneyin.', 'Could not confirm the save. Retry with the same details.', 'Не удалось подтвердить сохранение. Повторите с теми же данными.'));
       } finally { setMesgul(false); }
     }
+    const sinir = Y.ekYemekSiniri(sahaTarihi());
     const baslik = ogun ? cevir('Ek Desbaş yemeği', 'Extra Desbaş meals', 'Дополнительное питание Desbaş') : cevir('Kafe siparişi', 'Café order');
     return html`<${Modal} baslik=${baslik} kapat=${mesgul ? () => {} : kapat}>
       <form class="modal-ic form-izgara" onSubmit=${kaydet}>
-        <div class="s12 soluk">${tarihYaz(tarih)} · ${yonetim ? kayit._olusturan : cevir('Yalnız bugün', 'Today only', 'Только сегодня')}</div>
+        ${yonetim ? html`<div class="s12 soluk">${tarihYaz(tarih)} · ${kayit._olusturan}</div>` : html`
+          <${Alan} etiket=${cevir('Hangi gün için?', 'For which day?', 'За какой день?')} ipucu=${!ekTarihHatasi(tarih) && [Y.gunAdi(tarih), tarih === sahaTarihi() && cevir('Bugün'), T.tatil(tarih) && cevir(T.tatil(tarih))].filter(Boolean).join(' · ')}>
+            <input class="girdi" type="date" required min=${sinir.ilk} max=${sinir.son} value=${tarih} onInput=${(e) => tarihSec(e.target.value)} disabled=${mesgul} /><//>
+          ${ogun && onceki && !okunuyor && html`<div class="s12 soluk kucuk">${cevir('Bu gün için daha önce girdiğiniz kayıt açıldı; değiştirip kaydedin. İptal için adetleri 0 yapın.', 'Your earlier entry for this day is open; change it and save. Set the counts to 0 to cancel.', 'Открыта ваша прежняя запись за этот день; измените и сохраните. Для отмены укажите 0.')}</div>`}`}
         ${ogun ? Y.OGUNLER.map(({ id, ad }) => html`<${Alan} key=${id} etiket=${cevir(ad)} sinif="s4">
           <input class="girdi" type="number" inputmode="numeric" min="0" max="9999" required value=${f[id]} onInput=${alan(id)} disabled=${mesgul} /><//>`) : html`
           <${Alan} etiket=${cevir('Ürün', 'Item')} sinif="s8"><input class="girdi" required maxlength="160" value=${f.urun} onInput=${alan('urun')} disabled=${mesgul} /><//>
           <${Alan} etiket=${cevir('Adet', 'Quantity')} sinif="s4"><input class="girdi" type="number" inputmode="numeric" min="1" max="9999" required value=${f.adet} onInput=${alan('adet')} disabled=${mesgul} /><//>`}
         <${Alan} etiket=${cevir('Açıklama')}><input class="girdi" maxlength="500" value=${f.notlar} onInput=${alan('notlar')} disabled=${mesgul} /><//>
         ${hata && html`<div class="s12" role="alert">${hata}</div>`}
-        <div class="s12"><button class="d ana-d" type="submit" disabled=${mesgul}><${Ikon} ad="tik" />${cevir('Kaydet', 'Save')}</button></div>
+        <div class="s12"><button class="d ana-d" type="submit" disabled=${mesgul || okunuyor}><${Ikon} ad="tik" />${cevir('Kaydet', 'Save')}</button></div>
       </form><//>`;
   }
 
@@ -696,9 +741,7 @@
       const tarih = sahaTarihi();
       setAciliyor(true);
       try {
-        const kayit = yemekSunumu ? depo().kayit('personel_ogun', 'sunum:' + tarih)
-          : await depo().rpc('personel_yemek_bugun', { gun: tarih });
-        K.ac(PersonelYemekFormu, { tarih, tur: 'ogun', kayit: kayit && { ogle: kayit.ogle ?? 0, kahvalti: kayit.kahvalti ?? 0, aksam: kayit.aksam ?? 0, notlar: kayit.notlar || '' } });
+        K.ac(PersonelYemekFormu, { tarih, tur: 'ogun', kayit: await ekOgunAl(tarih) });
       } catch { bildir(cevir('Bugünün kaydı açılamadı.', 'Could not open today’s entry.', 'Не удалось открыть запись за сегодня.'), { tur: 'hata' }); }
       finally { setAciliyor(false); }
     }
@@ -706,8 +749,9 @@
       <a class="d kucuk-d" href=${NT.c.adres('personel', { kullanici: b.kullanici })}>← ${cevir('Personel paneli', 'Staff panel')}</a>
       <${K.Selam} bant baslik=${cevir('Bugünün yemek menüsü', 'Today’s meal menu')} sag=${html`<a class="d" href="#aylik-menu">${cevir('Aylık menü', 'Monthly menu')} ↓</a>`}>
         ${tarihYaz(bg)} · ${Y.gunAdi(bg)}${yemekSunumu && html` · ${cevir('Sunum', 'Demo')}`}<//>
-      ${(yemekSunumu || b.hesap) && html`<${K.Kart} baslik=${cevir('Bugünün girişleri', 'Today’s entries', 'Записи за сегодня')}>
+      ${(yemekSunumu || b.hesap) && html`<${K.Kart} baslik=${cevir('Yemek siparişi', 'Meal orders', 'Заказ питания')}>
         <div class="form-izgara">
+          <div class="s12 soluk">${cevir('Bugün ya da son 1 ay içindeki bir gün için girebilirsiniz.', 'You can enter today or a day within the last month.', 'Можно внести запись за сегодня или за день в пределах последнего месяца.')}</div>
           <div class="s6"><button class="d" onClick=${ogunAc} disabled=${aciliyor}><${Ikon} ad="yemek" />${cevir('Ek Desbaş yemeği', 'Extra Desbaş meals', 'Дополнительное питание Desbaş')}</button></div>
           <div class="s6"><button class="d" onClick=${() => K.ac(PersonelYemekFormu, { tarih: sahaTarihi(), tur: 'kafe' })}><${Ikon} ad="kahve" />${cevir('Kafe siparişi', 'Café order')}</button></div>
         </div><//>`}
