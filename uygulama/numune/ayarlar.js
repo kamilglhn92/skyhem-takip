@@ -113,7 +113,7 @@
     }
     return html`<${Kart} ic=${false} baslik=${cevir("Ambalajlar")} aciklama=${cevir("Boş şişe stoku kritik seviyenin altına inince uyarı verir.")}>
       <div class="tablo-kap"><table class="tablo"><thead><tr><th>${cevir("Ambalaj")}</th><th>${cevir("Kod")}</th><th>${cevir("Kritik seviye")}</th><th>${cevir("Listede")}</th></tr></thead><tbody>
-      ${H.ambalajlar(d, { hepsi: true }).map((a) => html`<tr key=${a.id} class=${a.aktif === false ? 'silik' : ''}>
+      ${H.ambalajlar(d, { hepsi: true }).filter((a) => !a.buyuk).map((a) => html`<tr key=${a.id} class=${a.aktif === false ? 'silik' : ''}>
         <td><b>${a.ad}</b></td><td class="mono soluk">${a.id}</td>
         <td><input class="girdi" type="number" min="0" style="width:80px" value=${a.kritik ?? 5} onChange=${(e) => kaydet(a, { kritik: sayi(e.target.value) })} /></td>
         <td><label class="onay-kutu"><input type="checkbox" checked=${a.aktif !== false} onChange=${(e) => kaydet(a, { aktif: e.target.checked })} />${a.aktif !== false ? cevir("Görünür") : cevir("Gizli")}</label></td>
@@ -181,8 +181,8 @@
     const AD = { dolum: 'Dolum', sevk: 'Sevkiyat', alim: 'Alım', sayim: 'Sayım' };
     return html`<${Kart} ic=${false} baslik=${cevir("Çöp kutusu")} aciklama=${cevir("Silinen kayıtlar kalıcı olarak kaybolmaz; buradan geri alınabilir.")}>
       ${silinen.length ? html`<div class="tablo-kap" style="max-height:340px"><table class="tablo"><thead><tr><th>${cevir("Kayıt")}</th><th>${cevir("Tür")}</th><th>${cevir("İçerik")}</th><th>${cevir("Silen")}</th><th></th></tr></thead><tbody>
-        ${silinen.map(({ c, r }) => html`<tr key=${r.id}><td><span class="etiket-kod">${r.no}</span></td><td>${c === 'sayim' && H.bosCikisMi(r) ? cevir('Boş Kap Çıkışı', 'Empty Container Withdrawal') : c === 'sevk' && H.labSevkMi(r) ? cevir('Lab Analizi', 'Lab Analysis') : cevir(AD[c])}</td>
-          <td>${c === 'sevk' ? r.firma : c === 'alim' ? `${r.adet} × ${H.ambalajAdi(d, r.ambalaj)}` : `${r.adet ?? r.fark} × ${r.urun || ''} ${r.parti || ''} ${H.ambalajAdi(d, r.ambalaj)}`} <span class="soluk kucuk">· ${tarihYaz(r.tarih)}</span></td>
+        ${silinen.map(({ c, r }) => html`<tr key=${r.id}><td><span class="etiket-kod">${r.no}</span></td><td>${c === 'sayim' && H.bosCikisMi(r) ? cevir('Boş Kap Çıkışı', 'Empty Container Withdrawal') : c === 'sayim' && H.disNumuneMi(r) ? cevir('Dışarıdan gelen numune') : c === 'sevk' && H.labSevkMi(r) ? cevir('Lab Analizi', 'Lab Analysis') : cevir(AD[c])}</td>
+          <td>${c === 'sevk' ? r.firma : c === 'alim' ? `${r.adet} × ${H.ambalajAdi(d, r.ambalaj)}` : c === 'sayim' && H.disNumuneMi(r) ? `${H.litreYazi(r.litre)} · ${r.urun} ${r.parti} ${H.ambalajAdi(d, r.ambalaj)}` : `${r.adet ?? r.fark} × ${r.urun || ''} ${r.parti || ''} ${H.ambalajAdi(d, r.ambalaj)}`} <span class="soluk kucuk">· ${tarihYaz(r.tarih)}</span></td>
           <td>${r._degistiren} <span class="soluk kucuk">· ${onceYaz(r._degisim)}</span></td>
           <td class="sag"><button class="d kucuk-d" onClick=${async () => { if (await NT.form.kayitDurumu(c, r, 'undel')) bildir(NT.dil.m("{0} geri alındı.", r.no)); }}><${Ikon} ad="geri" boyut=${15} />${cevir("Geri al")}</button></td></tr>`)}
       </tbody></table></div>` : html`<${BosDurum} ikon="cop" baslik=${cevir("Çöp kutusu boş")} />`}

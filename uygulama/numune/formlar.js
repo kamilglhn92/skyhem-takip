@@ -28,6 +28,7 @@
       if (c === 'sevk') await H.sevkYaz(d, kayit.id, {}, { mevcut: true, op, eskiEksigeIzin: true });
       else if (c === 'dolum') await H.dolumYaz(d, kayit, op);
       else if (c === 'sayim' && H.bosCikisMi(kayit)) await H.bosCikisYaz(d, kayit.id, null, { mevcut: true, op });
+      else if (c === 'sayim' && H.disNumuneMi(kayit)) await H.disNumuneYaz(d, kayit.id, null, { mevcut: true, op });
       else await d.kaydet([{ op, c, k: kayit.id }]);
       return true;
     } catch (e) { hataBildir(e); return false; }
@@ -174,7 +175,7 @@
       setDenendi(true);
       if (!gecerli) return;
       if (yetersiz && !(await onayla(NT.dil.m('{0} boş şişe stokunda {1} adet görünüyor, {2} adet dolum girdiniz. Kaydederseniz boş şişe stoku eksiye düşer — sayım farkı olabilir.', H.ambalajAdi(d, f.ambalaj), bos, f.adet), { baslik: cevir("Boş şişe yetersiz"), evet: cevir("Yine de kaydet") }))) return;
-      const v = { tarih: f.tarih, urun: f.urun, parti: partili ? f.parti.trim() : '', ambalaj: f.ambalaj, adet: sayi(f.adet), hazirlayan: f.hazirlayan.trim(), dolduranlar: f.dolduranlar, kaynakTur: f.kaynakTur, kaynakNo: f.kaynakTur ? f.kaynakNo.trim() : '', notlar: f.notlar.trim(), ekler: f.ekler };
+      const v = { tarih: f.tarih, urun: f.urun, parti: partili || (kayit?.parti && kayit.urun === f.urun) ? f.parti.trim() : '', ambalaj: f.ambalaj, adet: sayi(f.adet), hazirlayan: f.hazirlayan.trim(), dolduranlar: f.dolduranlar, kaynakTur: f.kaynakTur, kaynakNo: f.kaynakTur ? f.kaynakNo.trim() : '', notlar: f.notlar.trim(), ekler: f.ekler };
       // Açık kap: kaynak kap korunur, alınan litre yeni adet/ambalaja göre; kaynak türü değişirse bağ kalkar.
       if (kayit?.kaynakKap) {
         if (f.kaynakTur === 'Numune') v.alinanLitre = sayi(f.adet) * sayi(amb.find((a) => a.id === f.ambalaj)?.litre ?? H.ambalajlar(d, { hepsi: true }).find((a) => a.id === f.ambalaj)?.litre);
@@ -281,7 +282,7 @@
               ${partiSirali.map((p) => html`<option value=${p}>${p} (${partiToplam(p)} ${cevir("dolu)")}</option>`)}
               ${k.parti && !partiler.includes(k.parti) && html`<option value=${k.parti}>${k.parti}</option>`}
             </select>`
-          : html`<div class="girdi soluk" style="background:var(--yuzey3)">${cevir("Partisiz")}</div>`}
+          : html`<div class="girdi soluk" style="background:var(--yuzey3)">${k.parti || cevir("Partisiz")}</div>`}
       </div>
       <div class="alan"><label>${cevir("Ambalaj")}</label>
         <select class="girdi" value=${k.ambalaj} onChange=${(e) => s('ambalaj')(e.target.value)}>
@@ -365,7 +366,7 @@
     const [secim, setSecim] = useState(eskiAnahtar);
     const [tarih, setTarih] = useState(kayit?.tarih || bugun());
     const [mesgul, setMesgul] = useState(false);
-    const siseler = [...H.stok(d).dolu.values()].filter((s) => s.kullanilabilir >= 1 || s.anahtar === eskiAnahtar);
+    const siseler = [...H.stok(d).dolu.values()].filter((s) => (s.kullanilabilir >= 1 && !H.buyukKap(s.ambalaj)) || s.anahtar === eskiAnahtar);
     if (eskiSise && !siseler.some((s) => s.anahtar === eskiAnahtar)) siseler.push({ ...eskiSise, anahtar: eskiAnahtar });
     const siseAdi = (s) => [s.urun, s.parti, H.ambalajAdi(d, s.ambalaj)].filter(Boolean).join(' · ');
     siseler.sort((a, b) => trSirala(siseAdi(a), siseAdi(b)));
@@ -644,6 +645,81 @@
     <//>`;
   }
 
+  /* ---------------- Dışarıdan gelen numune (2.12) ----------------
+     Başka bir firmanın gönderdiği dolu kap (örn. OYKA'nın 1000 L CTO IBC'si). Boş şişe ve Üretim Stoku'na dokunmaz;
+     parti adı kabı kendi malımızdan ayırır. Miktar her zaman litredir. */
+  function DisNumuneFormu({ kayit, kapat }) {
+    const d = depo();
+    const id = useRef(kayit?.id || uid()).current;
+    const kaplar = H.ambalajlar(d, { hepsi: !!kayit, buyuk: true });
+    const hacim = (a) => sayi(H.ambalajlar(d, { hepsi: true }).find((x) => x.id === a)?.litre);
+    const [f, setF] = useState(() => kayit
+      ? { tarih: kayit.tarih, urun: kayit.urun, parti: kayit.parti || '', partiElle: true, ambalaj: kayit.ambalaj, adet: Math.max(1, sayi(kayit.fark)), litre: kayit.litre, firma: kayit.firma || '', kisi: kayit.kisi || '', notlar: kayit.notlar || '' }
+      : { tarih: bugun(), urun: '', parti: '', partiElle: false, ambalaj: 'IBC', adet: 1, litre: hacim('IBC'), firma: '', kisi: '', notlar: '' });
+    const [denendi, setDenendi] = useState(false);
+    const [mesgul, setMesgul] = useState(false);
+    const s = (k) => (v) => setF((p) => ({ ...p, [k]: v }));
+    const adet = sayi(f.adet), litre = adet > 1 ? hacim(f.ambalaj) * adet : sayi(f.litre);
+    const kullanan = kayit ? H.kapKullanimi(d, kayit) : '';
+    const gizli = NT.numunePersonel && !!kayit; // personel görünümünde firma ve not gelmez
+    const hatalar = {
+      urun: !f.urun && cevir('Gelen numunenin ürününü seçin.'),
+      firma: !kayit && !f.firma.trim() && cevir('Numuneyi gönderen firmayı yazın.'),
+      parti: !f.parti.trim() && cevir('Bu kabı kendi malımızdan ayırmak için parti adı yazın (örn. OYKA).'),
+      adet: !(Number.isSafeInteger(adet) && adet > 0) && cevir('Kap adedini 1 veya daha büyük bir tam sayı yazın.'),
+      litre: !(litre > 0 && litre <= hacim(f.ambalaj) * Math.max(1, adet) + 1e-9) && NT.dil.m('İçindeki miktar 0’dan büyük, en fazla {0} olmalı. Litreyi düzeltin ya da daha büyük bir kap seçin.', H.litreYazi(hacim(f.ambalaj))),
+      kisi: !f.kisi.trim() && cevir('Numuneyi teslim alan kişiyi seçin.'),
+      tarih: !H.fiiliTarihGecerli(f.tarih) && cevir('Geliş tarihini kontrol edin; ileri bir tarih olamaz.'),
+    };
+    async function kaydet() {
+      setDenendi(true);
+      if (mesgul || Object.values(hatalar).some(Boolean)) return;
+      setMesgul(true);
+      try {
+        await H.disNumuneYaz(d, id, { ...f, adet, litre, gizliAlanlar: gizli }, { mevcut: !!kayit });
+        bildir(kayit ? NT.dil.m('{0} güncellendi.', kayit.no) : NT.dil.m('{0} kaydedildi · {1} · {2} rafta', d.kayit('sayim', id).no, `${f.urun} ${f.parti.trim()} ${H.ambalajAdi(d, f.ambalaj)}`, H.litreYazi(litre)));
+        kapat();
+      } catch (e) { hataBildir(e); } finally { setMesgul(false); }
+    }
+    const firmalar = NT.numunePersonel ? [] : benzersiz([...d.kayitlar('sayim').filter(H.disNumuneMi), ...H.musteriSevkleri(d)].map((r) => r.firma));
+    return html`<${Modal} baslik=${kayit ? NT.dil.m('Dışarıdan gelen numune {0}', kayit.no) : cevir('Dışarıdan numune geldi')} kapat=${() => { if (!mesgul) kapat(); }}
+      alt=${html`${kayit && html`<div class="sol"><button class="d tehlike" disabled=${mesgul} onClick=${async () => (await sil('sayim', kayit)) && kapat()}><${Ikon} ad="cop" />${cevir('Sil')}</button></div>`}
+        <button class="d hayalet" disabled=${mesgul} onClick=${kapat}>${cevir('Vazgeç')}</button>
+        <button class="d ana-d" disabled=${mesgul} onClick=${kaydet}><${Ikon} ad="tik" />${kayit ? cevir('Kaydet') : cevir('Rafa ekle')}</button>`}>
+      <form class="modal-ic form-izgara" onSubmit=${(e) => { e.preventDefault(); kaydet(); }}>
+        ${kullanan ? html`<div class="s12 uyari-kutu bilgi"><${Ikon} ad="bilgi" /><span>${NT.dil.m('Bu kaptan {0} kaydıyla kullanım yapılmış; ürün, parti, kap, miktar ve tarih değişmez. Kalan litreyi düzeltmek için Raf sayımını kullanın.', kullanan)}</span></div>`
+          : html`<p class="s12 soluk kucuk" style="margin:0">${cevir('Başka bir firmanın gönderdiği dolu kabı rafa ekler. Boş şişe stokuna ve Üretim Stoku’na dokunmaz; içinden dolum yapıldıkça kalan litre düşer.')}</p>`}
+        <${Alan} etiket=${cevir('Ürün')} sinif="s6" hata=${denendi && hatalar.urun}>
+          <select class="girdi" aria-label=${cevir('Ürün')} disabled=${!!kullanan} value=${f.urun} onChange=${(e) => s('urun')(e.target.value)}>
+            <option value="">${cevir('Seçin…')}</option>${H.urunler(d, { hepsi: !!kayit }).map((u) => html`<option value=${u.ad}>${u.ad}</option>`)}
+          </select>
+        <//>
+        ${!gizli && html`<${Alan} etiket=${cevir('Gönderen firma')} sinif="s6" hata=${denendi && hatalar.firma}>
+          <input class="girdi" list="disnumune-firma" aria-label=${cevir('Gönderen firma')} placeholder="OYKA" value=${f.firma} onInput=${(e) => setF((p) => ({ ...p, firma: e.target.value, ...(p.partiElle ? {} : { parti: e.target.value.trim() }) }))} />
+          <${Oneri} id="disnumune-firma" liste=${firmalar} />
+        <//>`}
+        <${Alan} etiket=${cevir('Kap')} hata=${denendi && hatalar.ambalaj}>
+          <div class="tz-kap-kartlar">${kaplar.map((a) => html`<button type="button" class=${'tz-kap-kart' + (f.ambalaj === a.id ? ' secili' : '')} aria-pressed=${f.ambalaj === a.id} disabled=${!!kullanan && f.ambalaj !== a.id}
+            onClick=${() => setF((p) => ({ ...p, ambalaj: a.id, litre: a.litre }))}><span class="resim">${a.buyuk ? html`<${NT.ui.AmbalajCizimi} tur=${a.id} boyut=${1.2} />` : html`<${NT.ui.Sise} litre=${a.litre} boyut=${1} />`}</span><b>${a.ad}</b></button>`)}</div>
+        <//>
+        <${Alan} etiket=${cevir('Kap adedi')} sinif="s4" hata=${denendi && hatalar.adet}>
+          <input class="girdi" type="number" min="1" step="1" inputmode="numeric" aria-label=${cevir('Kap adedi')} disabled=${!!kullanan} value=${f.adet} onInput=${(e) => s('adet')(e.target.value === '' ? '' : Number(e.target.value))} />
+        <//>
+        <${Alan} etiket=${cevir('İçindeki miktar (L)')} sinif="s4" hata=${denendi && hatalar.litre} ipucu=${adet > 1 ? cevir('Birden çok kap tam dolu sayılır') : cevir('Tam dolu değilse içindeki litreyi yazın')}>
+          <input class="girdi" type="number" min="0" step="0.01" inputmode="decimal" aria-label=${cevir('İçindeki miktar (L)')} disabled=${!!kullanan || adet > 1} value=${adet > 1 ? litre : f.litre} onInput=${(e) => s('litre')(e.target.value)} />
+        <//>
+        <${Alan} etiket=${cevir('Parti')} sinif="s4" hata=${denendi && hatalar.parti} ipucu=${cevir('Rafta bu adla görünür')}>
+          <input class="girdi" aria-label=${cevir('Parti')} disabled=${!!kullanan} placeholder="OYKA" value=${f.parti} onInput=${(e) => setF((p) => ({ ...p, parti: e.target.value, partiElle: true }))} />
+        <//>
+        <${Alan} etiket=${cevir('Teslim alan')} sinif="s6" hata=${denendi && hatalar.kisi}><${NT.ui.KisiSec} etiket=${cevir('Teslim alan')} deger=${f.kisi} degis=${s('kisi')} liste=${NT.ui.kisiListesi(d.kayitlar('sayim').filter(H.disNumuneMi).map((r) => r.kisi))} /><//>
+        <${Alan} etiket=${cevir('Geliş tarihi')} sinif="s6" hata=${denendi && hatalar.tarih}><input class="girdi" type="date" aria-label=${cevir('Geliş tarihi')} max=${bugun()} disabled=${!!kullanan} value=${f.tarih} onInput=${(e) => s('tarih')(e.target.value)} /><//>
+        ${!gizli && html`<${Alan} etiket=${cevir('Not (isteğe bağlı)')}><textarea class="girdi" rows="2" aria-label=${cevir('Not (isteğe bağlı)')} value=${f.notlar} onInput=${(e) => s('notlar')(e.target.value)} /><//>`}
+        <${GecmisBolumu} kayit=${kayit} />
+        <button type="submit" class="gizli" />
+      </form>
+    <//>`;
+  }
+
   /* ---------------- Sayım düzeltmesi ---------------- */
   function SayimFormu({ hedef, kapat }) {
     const d = depo();
@@ -744,14 +820,14 @@
 
   NT.form = {
     KalemBelgeleri,
-    DolumFormu, SevkFormu, LabSevkFormu, AlimFormu, BosCikisFormu, SiseEtiketleri, SayimFormu, FormKatmani, ac, kapat, sil, kayitDurumu, tarihYaz, iptalEt, iptalGeriAl, UlkeSecimi, TelefonGirdisi,
+    DolumFormu, SevkFormu, LabSevkFormu, AlimFormu, BosCikisFormu, DisNumuneFormu, SiseEtiketleri, SayimFormu, FormKatmani, ac, kapat, sil, kayitDurumu, tarihYaz, iptalEt, iptalGeriAl, UlkeSecimi, TelefonGirdisi,
     yeniDolum: (on) => NT.eylem?.dolum(on),
     yeniSevk: (on) => NT.eylem?.sevk(on),
     yeniAlim: (on) => ac(AlimFormu, { on }),
     kayitAc: (c, kayit) => {
       if (NT.numunePersonel && c === 'sevk') return;
       const sevkFormu = c === 'sevk' && H.labSevkMi(kayit) ? LabSevkFormu : SevkFormu;
-      ac({ dolum: DolumFormu, sevk: sevkFormu, alim: AlimFormu, bosCikis: BosCikisFormu }[c], { kayit, key: kayit.id });
+      ac({ dolum: DolumFormu, sevk: sevkFormu, alim: AlimFormu, bosCikis: BosCikisFormu, disNumune: DisNumuneFormu }[c], { kayit, key: kayit.id });
     },
     sayim: (hedef) => ac(SayimFormu, { hedef }),
     acikIslem: (hedef, islem) => ac(AcikKapFormu, { hedef, islem }),

@@ -27,6 +27,11 @@
   const sekmeAl = () => { const s = (location.hash.match(/^#\/(\w+)/) || [])[1]; return !s || s === 'tezgah' ? 'genel' : s; }; // #/tezgah: eski yer imleri
   const amb = (id) => H.ambalajAdi(depo(), id);
   const kalemYazi = (k) => `${k.urun}${k.parti ? ' ' + k.parti : ''} · ${amb(k.ambalaj)}`;
+  const kapHacmi = (id) => sayi(H.ambalajlar(depo(), { hepsi: true }).find((a) => a.id === id)?.litre);
+  /* Kap görseli: IBC ve varil kendi çizimiyle, küçük kaplar hacme göre şişeyle gösterilir. */
+  function Kap({ id, boyut = 1 }) {
+    return H.buyukKap(id) ? html`<${NT.ui.AmbalajCizimi} tur=${id} boyut=${boyut} />` : html`<${Sise} litre=${kapHacmi(id)} boyut=${boyut} />`;
+  }
 
   /* ---------------- Sihirbaz iskeleti ---------------- */
   const sihirbaz = { aktif: null, dinle: new Set() };
@@ -86,9 +91,9 @@
     </div>`;
   }
 
-  function Secim({ secili, onClick, baslik, alt, uyari, oneri, sise, litre, ikon }) {
-    return html`<button type="button" class=${`tz-secim${secili ? ' secili' : ''}${oneri ? ' oneri' : ''}${sise ? ' sise' : ''}`} onClick=${onClick}>
-      ${sise && html`<${Sise} litre=${litre} boyut=${1.2} />`}
+  function Secim({ secili, onClick, baslik, alt, uyari, oneri, sise, litre, kap, ikon }) {
+    return html`<button type="button" class=${`tz-secim${secili ? ' secili' : ''}${oneri ? ' oneri' : ''}${sise || kap ? ' sise' : ''}`} onClick=${onClick}>
+      ${kap ? html`<${Kap} id=${kap} boyut=${1.2} />` : sise && html`<${Sise} litre=${litre} boyut=${1.2} />`}
       ${ikon && html`<${Ikon} ad=${ikon} boyut=${22} />`}
       <b>${baslik}</b>${alt && html`<small class=${uyari ? 'uyari' : ''}>${alt}</small>`}
       ${secili && html`<span class="kose"><${Ikon} ad="daire_tik" boyut=${20} /></span>`}
@@ -119,13 +124,19 @@
   /* ---------------- Dolum sihirbazı ---------------- */
   const KAYNAK_IKON = { IBC: 'kutu', AcikIBC: 'kutu', Varil: 'stok', İsotank: 'sevk', Numune: 'dolum', Diğer: 'bilgi' };
   const KAYNAK_ALT = { IBC: 'IBC tankından', AcikIBC: 'Net kg üretim stokundan düşer', Varil: 'Varilden', İsotank: 'İsotanktan', Numune: 'Büyük şişeyi küçüklere böldük', Diğer: 'Reaktör, tank…' };
+  const kapNo = (k) => `${amb(k.ambalaj)} kap${k.parti ? ' · ' + k.parti : ''}`;
   function DolumSihirbazi({ kapat, emir }) {
     const d = depo();
     const U = NT.uretimStoku;
     // Sorumlu: emri üstlenen kişi (İş 077). Emri başkası tamamlıyorsa o kişi yardımcı olarak eklenmiş başlar.
     const sorumlu = emir.ustlenen || b.kullanici;
     const [f, setF] = useState({ ...emir, tarih: bugun(), hazirlayan: b.kullanici, dolduranlar: sorumlu === b.kullanici ? [] : [b.kullanici],
-      kaynakTur: '', kaynakNo: '', notlar: '', kaynakKap: null, kaynakElle: false, acikAciklama: '', gorseller: [], adetAciklama: '' });
+      kaynakTur: emir.kaynakTur || '', kaynakNo: emir.kaynakKap ? kapNo(emir.kaynakKap) : emir.kaynakNo || '', notlar: '',
+      kaynakKap: emir.kaynakKap || null, kaynakElle: false, acikAciklama: '', gorseller: [], adetAciklama: '' });
+    // Emri veren kaynağı seçtiyse sihirbaz onunla açılır; başka kaynak seçilirse uyarır ama engellemez (sahada kap bitmiş olabilir).
+    const istenenKaynak = H.emirKaynagi(d, emir);
+    const kaynakFarkli = !!emir.kaynakTur && (f.kaynakTur !== emir.kaynakTur || (emir.kaynakKap
+      ? !f.kaynakKap || H.kalemAnahtari(f.kaynakKap) !== H.kalemAnahtari(emir.kaynakKap) : !!emir.kaynakNo && f.kaynakNo.trim() !== emir.kaynakNo));
     const adetFarkli = sayi(f.adet) !== emir.adet;
     const fotoZorunlu = gorselGerekli(d, [emir.id]);
     const s = (k, v) => setF((p) => ({ ...p, [k]: v }));
@@ -158,11 +169,13 @@
     const ibcGecerli = !!ibc && ibcGram > 0 && ibcGram <= ibc.gram && (!bosalacak || ibcKonum);
     // Büyük numuneden dolum: kaynak kap listeden seçilir; kalan litre "açık kap" olarak izlenir.
     const hedefLitre = sayi(H.ambalajlar(d, { hepsi: true }).find((a) => a.id === f.ambalaj)?.litre);
-    const kaynaklar = f.kaynakTur === 'Numune' && f.ambalaj ? H.kaynakKaplar(d, { urun: f.urun, parti: partili ? f.parti.trim() : '', ambalaj: f.ambalaj }) : [];
+    const kaynaklar = f.kaynakTur === 'Numune' && f.ambalaj ? H.kaynakKaplar(d, { urun: f.urun, parti: f.parti.trim(), ambalaj: f.ambalaj }) : [];
     const kaynakKap = f.kaynakTur === 'Numune' && !f.kaynakElle ? kaynaklar.find((x) => f.kaynakKap && x.anahtar === H.anahtar(f.kaynakKap.urun, f.kaynakKap.parti, f.kaynakKap.ambalaj)) || null : null;
     const alinanLitre = sayi(f.adet) * hedefLitre;
     const oniz = kaynakKap ? H.acikOnizleme(d, kaynakKap, alinanLitre) : null;
     const kaynakYetersiz = oniz && oniz.acilan > oniz.ayrilabilir;
+    // Dışarıdan gelen IBC/varil ayrı parti adıyla durur (örn. OYKA); bu emrin partisiyle eşleşmiyorsa nedenini söyle.
+    const baskaBuyukler = f.kaynakTur === 'Numune' && !emir.dolumTuru ? [...H.stok(d).dolu.values()].filter((x) => x.urun === f.urun && H.buyukKap(x.ambalaj) && (x.parti || '') !== f.parti.trim() && H.kalanLitre(d, x) > 0) : [];
     const kaynakGecerli = !kaynakYetersiz && (f.kaynakTur !== 'Numune' || f.kaynakElle || !kaynaklar.length || !!kaynakKap);
     const OnizYazi = () => oniz && html`<div class=${'uyari-kutu ' + (kaynakYetersiz ? 'kritik' : 'bilgi')} style="margin-top:18px"><${Ikon} ad=${kaynakYetersiz ? 'uyari' : 'bilgi'} /><span>
       ${cevir("Kaynak")} <b>${kaynakKap.parti ? kaynakKap.parti + ' · ' : ''}${amb(kaynakKap.ambalaj)}</b> ${cevir("kaptan")} <b>${H.litreYazi(alinanLitre)}</b> ${cevir("alınıyor.\r\n      Açık kap:")} ${H.litreYazi(oniz.oncekiAcik)} → <b>${H.litreYazi(oniz.sonrakiAcik)}</b>${oniz.acilan ? NT.dil.m(' · {0} tam kap açılacak (tam: {1} → {2})', oniz.acilan, oniz.tam, oniz.tamSonra) : ''}${oniz.biten ? NT.dil.m(" · {0} kap biter (atık)", oniz.biten) : ''}.
@@ -175,18 +188,23 @@
           const onceki = [...new Set(d.kayitlar('dolum').filter((r) => r.kaynakTur === f.kaynakTur).map((r) => String(r.kaynakNo || '').trim()).filter(Boolean))];
           const kapSecimi = f.kaynakTur === 'Numune' && !f.kaynakElle && (kaynaklar.length
             ? html`<p class="tz-ipucu" style="margin:20px 0 8px">${cevir("Hangi kaptan aldınız?")}</p>
-              <div class="tz-secimler">${kaynaklar.map((x) => html`<${Secim} sise litre=${H.ambalajlar(d, { hepsi: true }).find((a) => a.id === x.ambalaj)?.litre} secili=${kaynakKap?.anahtar === x.anahtar}
+              <div class="tz-secimler">${kaynaklar.map((x) => html`<${Secim} kap=${x.ambalaj} secili=${kaynakKap?.anahtar === x.anahtar}
                 baslik=${`${x.parti ? x.parti + ' · ' : ''}${amb(x.ambalaj)}`} alt=${[
                   x.mevcut > 0 && NT.dil.m('{0} tam', Math.max(0, x.kullanilabilir)), x.acikL > 0 && `${cevir('açık kap')} ${H.litreYazi(x.acikL)}`,
                   x.rezerve > 0 && `${x.rezerve} ${cevir('ayrıldı')}`].filter(Boolean).join(' · ')}
-                onClick=${() => setF((p) => ({ ...p, kaynakKap: { urun: x.urun, parti: x.parti || '', ambalaj: x.ambalaj }, kaynakNo: `${amb(x.ambalaj)} kap${x.parti ? ' · ' + x.parti : ''}` }))} />`)}</div>
+                onClick=${() => setF((p) => ({ ...p, kaynakKap: { urun: x.urun, parti: x.parti || '', ambalaj: x.ambalaj }, kaynakNo: kapNo(x) }))} />`)}</div>
               <div class="alan" style="margin-top:16px;max-width:520px"><label>${cevir("Açık kap açıklaması (isteğe bağlı)")}</label>
                 <input class="girdi" placeholder=${cevir("Örn: alt rafta, kapağı kırık")} value=${f.acikAciklama} onInput=${(e) => s('acikAciklama', e.target.value)} /></div>
               <button type="button" class="d hayalet kucuk-d" style="margin-top:10px" onClick=${() => setF((p) => ({ ...p, kaynakElle: true, kaynakKap: null }))}>${cevir("Kaynak kap listede yok")}</button>`
             : html`<div class="uyari-kutu bilgi" style="margin-top:20px"><${Ikon} ad="bilgi" /><span>${cevir("Rafta bu ürün")}${partili ? cevir(" ve partiden") : cevir("den")} ${cevir("daha büyük bir kap görünmüyor. Kaynağı aşağıya yazabilirsiniz; açık kap izlenmez. Kap rafta varsa önce Raf sayımı ile ekleyin.")}</span></div>`);
-          return html`<div class="tz-secimler">${H.DOLUM_KAYNAKLARI.map((x) => html`<${Secim} ikon=${KAYNAK_IKON[x.id]} secili=${f.kaynakTur === x.id} baslik=${cevir(x.ad)} alt=${cevir(KAYNAK_ALT[x.id])}
+          return html`${istenenKaynak && html`<div class=${'uyari-kutu ' + (kaynakFarkli ? 'kritik' : 'bilgi')} style="margin-bottom:16px"><${Ikon} ad=${kaynakFarkli ? 'uyari' : 'bilgi'} /><span>
+              ${cevir('Emirde istenen kaynak:')} <b>${istenenKaynak}</b>.${kaynakFarkli ? ' ' + cevir('Başka bir kaynak seçtiniz. İstenen kap bittiyse devam edin, değilse emirdeki kaynağı seçin.') : ''}</span></div>`}
+            ${emir.kalemNot && html`<div class="uyari-kutu bilgi tz-emir-notu" style="margin-bottom:16px"><${Ikon} ad="kalem" /><span><b>${cevir('Not')}:</b> ${emir.kalemNot}</span></div>`}
+            <div class="tz-secimler">${H.DOLUM_KAYNAKLARI.map((x) => html`<${Secim} ikon=${KAYNAK_IKON[x.id]} secili=${f.kaynakTur === x.id} baslik=${cevir(x.ad)} alt=${cevir(KAYNAK_ALT[x.id])}
               onClick=${() => setF((p) => ({ ...p, kaynakTur: x.id, kaynakNo: p.kaynakTur === x.id ? p.kaynakNo : '', kaynakKap: p.kaynakTur === x.id ? p.kaynakKap : null, kaynakElle: p.kaynakTur === x.id ? p.kaynakElle : false }))} />`)}</div>
-            ${kapSecimi}<${OnizYazi} />
+            ${kapSecimi}
+            ${baskaBuyukler.length > 0 && html`<p class="soluk kucuk" style="margin:12px 0 0">${NT.dil.m('{0} bu emirde seçilemez, çünkü emrin partisi farklı. Oradan dolum için o kabı seçerek yeni iş emri açılmalı.', baskaBuyukler.map(kalemYazi).join(', '))}</p>`}
+            <${OnizYazi} />
             ${acikIbc && html`<div class="form-izgara" style="margin-top:16px">
               <div class="alan s6"><label for="tz-acik-ibc">${cevir('Kaynak IBC')}</label>
                 <select class="girdi" id="tz-acik-ibc" value=${f.kaynakNo} onChange=${(e) => s('kaynakNo', e.currentTarget.value)}>
@@ -288,7 +306,7 @@
     });
     const kapLitresi = (id) => sayi(H.ambalajlar(d, { hepsi: true }).find((x) => x.id === id)?.litre);
     const stokSatirlari = [...H.stok(d).dolu.values()]
-      .filter((x) => x.kullanilabilir > 0 || f.raf[x.anahtar] !== undefined)
+      .filter((x) => !H.buyukKap(x.ambalaj) && (x.kullanilabilir > 0 || f.raf[x.anahtar] !== undefined)) // IBC ve varil gönderilmez
       .filter((x) => !f.rafAra.trim() || NT.c.kucuk(`${x.urun} ${x.parti} ${amb(x.ambalaj)}`).includes(NT.c.kucuk(f.rafAra.trim())))
       .sort((a, x) => trSirala(a.urun, x.urun) || H.partiNo(x.parti) - H.partiNo(a.parti) || kapLitresi(a.ambalaj) - kapLitresi(x.ambalaj));
     const kullanilabilir = (a) => Math.max(0, H.stok(d).dolu.get(a)?.kullanilabilir || 0);
@@ -559,7 +577,7 @@
             ${bolumUrun?.partili && html`<div style="flex:1;min-width:150px"><input class="girdi" list="tz-sayim-parti" placeholder=${cevir("Parti (örn. Batch #8)")} value=${yeni.parti} onInput=${(e) => setYeni((p) => ({ ...p, parti: e.target.value }))} onKeyDown=${yeniEnter} enterkeyhint="done" />
               <datalist id="tz-sayim-parti">${H.partiler(d, bolum).map((p) => html`<option value=${p} />`)}</datalist></div>`}
             <select class="girdi" style="width:auto" value=${yeni.ambalaj} onKeyDown=${yeniEnter} onChange=${(e) => setYeni((p) => ({ ...p, ambalaj: e.target.value }))}>
-              <option value="">${cevir("Ambalaj…")}</option>${H.ambalajlar(d, { hepsi: true }).map((a) => html`<option value=${a.id}>${a.ad}</option>`)}</select>
+              <option value="">${cevir("Ambalaj…")}</option>${H.ambalajlar(d, { hepsi: true }).filter((a) => !a.buyuk).map((a) => html`<option value=${a.id}>${a.ad}</option>`)}</select>
             <button type="button" class="d kucuk-d" disabled=${!yeni.ambalaj || (bolumUrun?.partili && !yeni.parti.trim())} onClick=${yeniEkle}><${Ikon} ad="arti" boyut=${14} />${cevir("Kalem ekle")}</button>
           </div>`}` },
       { soru: degisenSayisi ? NT.dil.m('{0} fark kaydedilecek', degisenSayisi) : 'Her şey tutuyor 👌', ipucu: degisenSayisi ? 'Sayan kişi ve tarih zorunlu.' : '', gecerli: () => !degisenSayisi || (!!tarih && !!kisi.trim()),
@@ -605,93 +623,210 @@
     catch (e) { hataBildir(e); return false; }
   }
 
-  /* Yeni iş emri (2026-11-16): birden çok satır; her satır dolum ya da stoktan hazırlama olabilir. */
-  const bosSatir = (on = {}) => ({ anahtar: uid(6), tur: on.tur || 'dolum', urun: on.urun || '', parti: on.parti || '', ambalaj: on.ambalaj || '', adet: on.adet || 1 });
+  /* Yeni iş emri (2026-11-16; form 2.12'de Kamil'in isteğiyle yenilendi): birden çok satır, her satır dolum ya da stoktan hazırlama.
+     Dolumda emri veren kaynağı da seçer: açık kaptan, büyük kaptan küçük kaba ya da üretimden. Kaplar görselli ve adetli kartlardır.
+     Alıcı firma formdan kalktı (firma gönderide yazılır); her kalemin kendi notu vardır. */
+  const bosSatir = (on = {}) => ({ anahtar: uid(6), tur: on.tur || 'dolum', urun: on.urun || '', parti: on.parti || '', ambalaj: on.ambalaj || '', adet: on.adet || 1,
+    dolumTuru: on.dolumTuru || '', kaynakKap: on.kaynakKap || null, kaynakTur: on.kaynakTur || '', kaynakNo: on.kaynakNo || '', kalemNot: on.kalemNot || '' });
+
+  function KapKarti({ secili, onClick, kap, rozet, baslik, alt, ek, etiket }) {
+    return html`<button type="button" class=${'tz-kap-kart' + (secili ? ' secili' : '')} aria-pressed=${!!secili} aria-label=${etiket || [baslik, alt, ek].filter(Boolean).join(' · ')} onClick=${onClick}>
+      ${rozet != null && html`<span class="rozet-n">${rozet}</span>`}
+      <span class="resim">${kap === 'İsotank' ? html`<${NT.ui.AmbalajCizimi} tur="İsotank" />` : kap === 'Diğer' ? html`<${Ikon} ad="bilgi" boyut=${26} />` : html`<${Kap} id=${kap} boyut=${H.buyukKap(kap) ? 1.35 : 1.1} />`}</span>
+      <b>${baslik}</b>${alt && html`<span>${alt}</span>`}${ek && html`<small>${ek}</small>`}
+      ${secili && html`<span class="kose"><${Ikon} ad="daire_tik" boyut=${18} /></span>`}
+    </button>`;
+  }
+
+  /* Üretim Stoku'ndaki açık IBC'ler de "açık kap"tır; form açılınca bir kez okunur. Okunamazsa raf seçenekleri çalışmaya devam eder. */
+  function useAcikIbcler() {
+    const [durum, setDurum] = useState({ liste: [], hata: '' });
+    useEffect(() => {
+      const U = NT.uretimStoku;
+      if (!NT.stokAkisi || !U) return undefined;
+      let etkin = true;
+      NT.stokAkisi.depoAc().then((stok) => {
+        try { if (etkin) setDurum({ liste: [...U.hesapla(stok).ibcler.values()].filter((i) => U.acikIbc(i)), hata: '' }); }
+        finally { stok.kapat(); }
+      }).catch((e) => { if (etkin) setDurum({ liste: [], hata: e.message }); });
+      return () => { etkin = false; };
+    }, []);
+    return durum;
+  }
+
+  /* Bir kalemin seçilebilir kapları. Gönderiye bağlı emirde ürün, parti ve ambalaj sabittir. */
+  function kalemKaynaklari(d, x, sevk, ibcler) {
+    const U = NT.uretimStoku;
+    const enKucuk = sevk ? kapHacmi(x.ambalaj) : Math.min(...H.ambalajlar(d).map((a) => sayi(a.litre)));
+    const raf = [...H.stok(d).dolu.values()].filter((y) => y.urun === x.urun)
+      .sort((a, y) => H.partiNo(y.parti) - H.partiNo(a.parti) || kapHacmi(y.ambalaj) - kapHacmi(a.ambalaj) || String(a.parti || '').localeCompare(String(y.parti || ''), 'tr')); // seçim sırayı değiştirmez
+    const kaynak = raf.filter((y) => kapHacmi(y.ambalaj) > enKucuk && (!sevk || (y.parti || '') === x.parti));
+    const partiKodlari = sevk && x.parti ? x.parti.split('+').map(U.kod).filter(Boolean) : [];
+    return {
+      acik: kaynak.filter((y) => y.acikL > 1e-9),
+      tam: kaynak.filter((y) => y.kullanilabilir > 0),
+      ibc: x.urun ? ibcler.filter((i) => U.kod(i.urun) === U.kod(x.urun) && (!partiKodlari.length || U.ayniListe(i.partiler, partiKodlari))) : [],
+      hazir: raf.filter((y) => y.kullanilabilir > 0 && !H.buyukKap(y.ambalaj)),
+    };
+  }
+  // Rafta kaynak kap yoksa tek seçenek üretimdir; o zaman sorulmaz, seçili gelir.
+  const dolumTuruAl = (x, k) => x.dolumTuru || (x.urun && !k.acik.length && !k.tam.length ? 'uretim' : '');
+  const kaynagiSil = (x) => ({ kaynakKap: null, kaynakTur: '', kaynakNo: '', ...(x.kaynakKap || x.kaynakTur === 'AcikIBC' ? { parti: '' } : {}) });
+
+  function EmirKalemi({ x, sira, degis, sil, sevk, k, stokHata }) {
+    const d = depo();
+    const U = NT.uretimStoku;
+    const n = ' ' + sira;
+    const urun = H.urunBul(d, x.urun);
+    const turu = dolumTuruAl(x, k);
+    const kgYaz = (gram) => (gram / 1000).toLocaleString(NT.dil.yerel(), { maximumFractionDigits: 3 });
+    const rafta = H.stok(d).dolu.get(H.kalemAnahtari(x));
+    const kendi = sevk ? H.kalemAdedi(sevk.kalemler, H.kalemAnahtari(x)) : 0;
+    const ayrilabilir = Math.max(0, (rafta?.kullanilabilir || 0) + kendi);
+    const kaynakHacmi = x.kaynakKap ? kapHacmi(x.kaynakKap.ambalaj) : Infinity;
+    const hedefler = H.ambalajlar(d, { hepsi: !!x.ambalaj }).filter((a) => !a.buyuk && (a.aktif !== false || a.id === x.ambalaj) && sayi(a.litre) < kaynakHacmi);
+    const kaynakSec = (y, dolumTuru) => degis({ dolumTuru, kaynakTur: 'Numune', kaynakNo: '', kaynakKap: { urun: y.urun, parti: y.parti || '', ambalaj: y.ambalaj },
+      ...(sevk ? {} : { parti: y.parti || '', ...(kapHacmi(x.ambalaj) >= kapHacmi(y.ambalaj) ? { ambalaj: '' } : {}) }) });
+    const ibcParti = (i) => i.partiler.map(U.batchGoster).join(' + ');
+    const ibcSec = (i) => degis({ dolumTuru: 'acik', kaynakTur: 'AcikIBC', kaynakNo: i.no, kaynakKap: null, ...(sevk ? {} : { parti: urun?.partili ? ibcParti(i) : '' }) });
+    const turSec = (t) => {
+      if (t === turu) return;
+      const adaylar = t === 'acik' ? [...k.acik, ...k.ibc] : t === 'tam' ? k.tam : [];
+      if (adaylar.length !== 1) degis({ ...(sevk ? { ...kaynagiSil(x), parti: x.parti } : kaynagiSil(x)), dolumTuru: t });
+      else if (adaylar[0].no) ibcSec(adaylar[0]);
+      else kaynakSec(adaylar[0], t);
+    };
+    const kapSecili = (y) => !!x.kaynakKap && H.kalemAnahtari(x.kaynakKap) === y.anahtar;
+    const tamAdet = k.tam.reduce((t, y) => t + y.kullanilabilir, 0);
+    const partiGoster = !sevk && urun?.partili && x.tur === 'dolum' && (turu === 'uretim' || (x.kaynakTur === 'AcikIBC' && !k.ibc.find((i) => i.no === x.kaynakNo)?.partiler.length));
+    const hedefSor = !sevk && x.tur === 'dolum' && x.urun && (turu === 'uretim' || x.kaynakKap || x.kaynakTur);
+    const kaynakNoAdi = H.DOLUM_KAYNAKLARI.find((y) => y.id === x.kaynakTur)?.no;
+    return html`<fieldset class="tz-emir-satir" data-sira=${sira}>
+      <legend>${cevir('Kalem', 'Item')} ${sira}</legend>
+      <div class="tz-emir-alan genis"><span class="ad">${cevir('Yapılacak iş', 'Task')}</span>
+        <div class="tz-secenek-serit" role="group" aria-label=${cevir('Yapılacak iş', 'Task') + n}>
+          ${['dolum', 'hazirla'].map((t) => html`<button type="button" class=${x.tur === t ? 'secili' : ''} aria-pressed=${x.tur === t}
+            onClick=${() => x.tur !== t && degis({ tur: t, ...(sevk ? { ...kaynagiSil(x), parti: x.parti } : { ...kaynagiSil(x), parti: '', ambalaj: '' }), dolumTuru: '' })}>
+            <${Ikon} ad=${t === 'dolum' ? 'dolum' : 'kutu'} boyut=${18} /><span><b>${emirTuru(t)}</b><small>${t === 'dolum' ? cevir('Kap doldurulur, rafa girer') : cevir('Rafta hazır olan ayrılır')}</small></span></button>`)}
+        </div></div>
+      ${sevk ? html`<p class="tz-emir-alan genis" style="margin:0"><b>${kalemYazi(x)}</b></p>` : html`
+        <label class="alan tz-emir-alan genis">${cevir('Ürün')}
+          <select class="girdi" aria-label=${cevir('Ürün') + n} value=${x.urun} onChange=${(e) => degis({ ...kaynagiSil(x), urun: e.target.value, parti: '', dolumTuru: '', ...(x.tur === 'hazirla' ? { ambalaj: '' } : {}) })}>
+            <option value="">${cevir('Seçin', 'Select')}</option>
+            ${H.urunler(d, { hepsi: !!x.urun }).map((u) => html`<option value=${u.ad}>${u.ad}</option>`)}
+          </select>
+        </label>`}
+      ${x.tur === 'dolum' && x.urun && html`<div class="tz-emir-alan genis"><span class="ad">${cevir('Dolum türü')}</span>
+        <div class="tz-secenek-serit" role="group" aria-label=${cevir('Dolum türü') + n}>
+          ${[['acik', cevir('Açık kaptan'), NT.dil.m('{0} açık kap', k.acik.length + k.ibc.length), k.acik.length + k.ibc.length],
+            ['tam', cevir('Büyük kaptan küçük kaba'), NT.dil.m('{0} dolu kap', tamAdet), tamAdet],
+            ['uretim', cevir('Üretimden'), cevir('IBC, varil, isotank, reaktör'), 1]].map(([t, ad, alt, var_]) => html`<button type="button" class=${turu === t ? 'secili' : ''} aria-pressed=${turu === t}
+              disabled=${!var_} onClick=${() => turSec(t)}><span><b>${ad}</b><small>${alt}</small></span></button>`)}
+        </div>
+        ${stokHata && html`<p class="soluk kucuk" style="margin:6px 0 0">${cevir('Üretim Stoku okunamadığı için oradaki açık IBC’ler listede yok. Raftaki kaplardan seçebilir ya da sayfayı yenileyebilirsiniz.')}</p>`}
+      </div>`}
+      ${x.tur === 'dolum' && x.urun && ['acik', 'tam'].includes(turu) && html`<div class="tz-emir-alan genis"><span class="ad">${cevir('Hangi kaptan alınacak?')}</span>
+        <div class="tz-kap-kartlar" role="group" aria-label=${cevir('Kaynak kap') + n}>
+          ${turu === 'acik' ? html`${k.acik.map((y) => html`<${KapKarti} key=${y.anahtar} kap=${y.ambalaj} secili=${kapSecili(y)} baslik=${y.parti || y.urun} alt=${amb(y.ambalaj)}
+                ek=${NT.dil.m('{0} kaldı', H.litreYazi(y.acikL))} onClick=${() => kaynakSec(y, 'acik')} />`)}
+              ${k.ibc.map((i) => html`<${KapKarti} key=${i.no} kap="IBC" secili=${x.kaynakTur === 'AcikIBC' && x.kaynakNo === i.no} baslik=${i.no} alt=${ibcParti(i) || cevir('Açık IBC')}
+                ek=${NT.dil.m('{0} kg kaldı', kgYaz(i.gram))} onClick=${() => ibcSec(i)} />`)}`
+            : k.tam.map((y) => html`<${KapKarti} key=${y.anahtar} kap=${y.ambalaj} rozet=${y.kullanilabilir} secili=${kapSecili(y)} baslik=${y.parti || y.urun} alt=${amb(y.ambalaj)}
+                ek=${y.acikL > 0 ? NT.dil.m('{0} dolu + açık {1}', y.kullanilabilir, H.litreYazi(y.acikL)) : NT.dil.m('{0} dolu kap', y.kullanilabilir)} onClick=${() => kaynakSec(y, 'tam')} />`)}
+        </div>
+        ${turu === 'tam' && x.kaynakKap && (k.tam.find(kapSecili)?.acikL || 0) > 0 && html`<p class="soluk kucuk" style="margin:8px 0 0">${NT.dil.m('Bu kaptan bir tanesi zaten açık ({0}). Dolumda önce o biter, sonra yeni kap açılır.', H.litreYazi(k.tam.find(kapSecili).acikL))}</p>`}
+      </div>`}
+      ${x.tur === 'dolum' && x.urun && turu === 'uretim' && html`<div class="tz-emir-alan genis"><span class="ad">${cevir('Üretimde nereden? (isteğe bağlı)')}</span>
+        <div class="tz-kap-kartlar" role="group" aria-label=${cevir('Üretim kaynağı') + n}>
+          ${['IBC', 'Varil', 'İsotank', 'Diğer'].map((t) => html`<${KapKarti} key=${t} kap=${t} secili=${x.kaynakTur === t} baslik=${cevir(H.DOLUM_KAYNAKLARI.find((y) => y.id === t).ad)} alt=${t === 'Diğer' ? cevir('Reaktör, tank…') : ''}
+            onClick=${() => degis({ dolumTuru: 'uretim', kaynakKap: null, kaynakNo: '', kaynakTur: x.kaynakTur === t ? '' : t })} />`)}
+        </div>
+        ${x.kaynakTur && html`<input class="girdi" style="margin-top:8px;max-width:360px" aria-label=${cevir('Kaynak no') + n} placeholder=${`${cevir(kaynakNoAdi)} ${cevir('(isteğe bağlı)')}`} value=${x.kaynakNo} onInput=${(e) => degis({ kaynakNo: e.target.value })} />`}
+      </div>`}
+      ${partiGoster && html`<label class="alan tz-emir-alan">${cevir('Parti')}
+        <input class="girdi" aria-label=${cevir('Parti') + n} value=${x.parti} onInput=${(e) => degis({ parti: e.target.value })} list=${'emir-parti-' + x.anahtar} placeholder="Batch #21" required />
+        <datalist id=${'emir-parti-' + x.anahtar}>${H.partiler(d, x.urun).map((p) => html`<option value=${p} />`)}</datalist>
+      </label>`}
+      ${hedefSor && html`<label class="alan tz-emir-alan">${cevir('Doldurulacak ambalaj')}
+        <select class="girdi" aria-label=${cevir('Ambalaj') + n} value=${x.ambalaj} onChange=${(e) => degis({ ambalaj: e.target.value })}>
+          <option value="">${cevir('Seçin', 'Select')}</option>
+          ${hedefler.map((a) => html`<option value=${a.id}>${a.ad}</option>`)}
+        </select>
+        ${x.ambalaj && html`<small class=${H.bosMevcut(d, x.ambalaj) < sayi(x.adet) ? 'hata-yazi' : 'soluk'}>${H.bosMevcut(d, x.ambalaj) < sayi(x.adet)
+          ? NT.dil.m('Rafta {0} boş {1} var; dolumdan önce “Şişe geldi” ile ekleyin.', H.bosMevcut(d, x.ambalaj), amb(x.ambalaj)) : NT.dil.m('Rafta {0} boş var', H.bosMevcut(d, x.ambalaj))}</small>`}
+      </label>`}
+      ${x.tur === 'hazirla' && !sevk && x.urun && html`<div class="tz-emir-alan genis"><span class="ad">${cevir('Hangi numune hazırlanacak?')}</span>
+        ${k.hazir.length ? html`<div class="tz-kap-kartlar" role="group" aria-label=${cevir('Hazır numune') + n}>${k.hazir.map((y) => html`<${KapKarti} key=${y.anahtar} kap=${y.ambalaj} rozet=${y.kullanilabilir}
+            secili=${x.ambalaj === y.ambalaj && (y.parti || '') === x.parti} baslik=${y.parti || y.urun} alt=${amb(y.ambalaj)} ek=${NT.dil.m('{0} hazır', y.kullanilabilir)} onClick=${() => degis({ parti: y.parti || '', ambalaj: y.ambalaj })} />`)}</div>`
+          : html`<div class="uyari-kutu kritik"><${Ikon} ad="uyari" /><span>${NT.dil.m('Rafta hazır {0} yok, bu yüzden stoktan hazırlanamaz. Önce dolum yapılmalı.', x.urun)}
+              <br /><button type="button" class="d kucuk-d" style="margin-top:8px" onClick=${() => degis({ tur: 'dolum', parti: '', ambalaj: '' })}>${cevir('Bunu dolum emrine çevir')}</button></span></div>`}
+      </div>`}
+      ${(sevk || hedefSor || (x.tur === 'hazirla' && x.ambalaj)) && html`<label class="alan tz-emir-alan">${cevir('Adet')}
+        <input class="girdi" aria-label=${cevir('Adet') + n} type="number" min="1" max=${sevk ? kendi : null} step="1" inputmode="numeric" value=${x.adet} onInput=${(e) => degis({ adet: e.target.value })} required />
+        ${x.tur === 'hazirla' && x.ambalaj && html`<small class="soluk tz-emir-stok">${cevir('Ayrılabilir stok', 'Available stock')} · ${ayrilabilir}</small>`}
+      </label>`}
+      ${x.urun && html`<label class="alan tz-emir-alan genis">${cevir('Bu kalemin notu (isteğe bağlı)')}
+        <input class="girdi" aria-label=${cevir('Not') + n} value=${x.kalemNot} placeholder=${cevir('İşi yapan görür. Örn: iyice karıştırıp doldurun')} onInput=${(e) => degis({ kalemNot: e.target.value })} />
+      </label>`}
+      ${sil && html`<button type="button" class="d hayalet kucuk-d tz-emir-sil" aria-label=${cevir('Kalemi kaldır', 'Remove item') + n} onClick=${sil}><${Ikon} ad="kapat" boyut=${14} /></button>`}
+    </fieldset>`;
+  }
+
   function IsEmriFormu({ kapat, on = {}, donus = false }) {
     const d = depo();
     const id = useRef(uid()).current;
     const mesgul = useRef(false);
     const [bekliyor, setBekliyor] = useState(false);
-    const [f, setF] = useState(() => ({ firma: on.firma || '', notlar: on.notlar || '', sevkId: on.sevkId || '',
-      satirlar: (on.kalemler?.length ? on.kalemler : [on]).map((k) => bosSatir({ ...k, tur: k.tur || on.tur })) }));
-    const s = (k) => (e) => setF((p) => ({ ...p, [k]: e.target.value }));
+    const [f, setF] = useState(() => ({ sevkId: on.sevkId || '', satirlar: (on.kalemler?.length ? on.kalemler : [on]).map((k) => bosSatir({ ...k, tur: k.tur || on.tur })) }));
+    const acikIbc = useAcikIbcler();
     const satirDegis = (anahtar, v) => setF((p) => ({ ...p, satirlar: p.satirlar.map((x) => (x.anahtar === anahtar ? { ...x, ...v } : x)) }));
     const sevk = f.sevkId && d.kayit('sevk', f.sevkId);
-    const satirGecerli = (x) => {
+    const kaynaklar = f.satirlar.map((x) => kalemKaynaklari(d, x, sevk, acikIbc.liste));
+    const satirEksigi = (x, i) => {
       const u = H.urunBul(d, x.urun);
-      return u && (!u.partili || x.parti.trim()) && x.ambalaj && Number.isSafeInteger(Number(x.adet)) && Number(x.adet) > 0;
+      if (!u) return cevir('ürünü seçin', 'choose the product');
+      if (x.tur === 'dolum') {
+        const turu = dolumTuruAl(x, kaynaklar[i]);
+        if (!turu) return cevir('dolum türünü seçin');
+        if (turu !== 'uretim' && !x.kaynakKap && !x.kaynakTur) return cevir('hangi kaptan alınacağını seçin');
+      } else if (!x.ambalaj) return cevir('hazırlanacak numuneyi raftan seçin');
+      if (u.partili && !x.parti.trim()) return cevir('partiyi yazın', 'enter the batch');
+      if (!x.ambalaj) return cevir('ambalajı seçin', 'choose the container');
+      if (!Number.isSafeInteger(Number(x.adet)) || Number(x.adet) <= 0) return cevir('adedi 1 veya daha büyük bir tam sayı yazın', 'enter a whole number of 1 or more');
+      return '';
     };
-    const gecerli = f.satirlar.length > 0 && f.satirlar.every(satirGecerli);
-    // İş emrini aç pasifken hangi kalemde neyin eksik olduğunu söyler (Kamil kuralı 18.12).
+    const kalemler = f.satirlar.map((x, i) => ({ tur: x.tur, urun: x.urun, parti: x.parti.trim(), ambalaj: x.ambalaj, adet: Number(x.adet), kalemNot: x.kalemNot.trim(),
+      ...(x.tur === 'dolum' ? { dolumTuru: dolumTuruAl(x, kaynaklar[i]), kaynakKap: x.kaynakKap, kaynakTur: x.kaynakTur, kaynakNo: x.kaynakNo } : {}) }));
+    // İş emrini aç pasifken hangi kalemde neyin eksik olduğunu, kaynak yetmiyorsa ne yapılacağını söyler (Kamil kuralı 18.12).
     const kapaliNeden = (() => {
-      if (gecerli) return '';
-      if (!f.satirlar.length) return cevir('En az bir kalem ekleyin.', 'Add at least one item.');
-      const i = f.satirlar.findIndex((x) => !satirGecerli(x)), x = f.satirlar[i], u = H.urunBul(d, x.urun);
-      const ne = !u ? cevir('ürünü seçin', 'choose the product') : u.partili && !x.parti.trim() ? cevir('partiyi yazın', 'enter the batch')
-        : !x.ambalaj ? cevir('ambalajı seçin', 'choose the container') : cevir('adedi 1 veya daha büyük bir tam sayı yazın', 'enter a whole number of 1 or more');
-      return `${cevir('Kalem', 'Item')} ${i + 1}: ${ne}.`;
+      const i = f.satirlar.findIndex((x, j) => satirEksigi(x, j));
+      return i >= 0 ? `${cevir('Kalem', 'Item')} ${i + 1}: ${satirEksigi(f.satirlar[i], i)}.` : H.emirKaynakHatasi(d, kalemler);
     })();
+    const gecerli = !kapaliNeden;
     const kaydet = async (ev) => {
       ev.preventDefault();
       if (!gecerli || mesgul.current) return;
       mesgul.current = true;
       setBekliyor(true);
       try {
-        const kalemler = f.satirlar.map((x) => ({ tur: x.tur, urun: x.urun, parti: x.parti.trim(), ambalaj: x.ambalaj, adet: Number(x.adet) }));
-        if (await emirIsle(id, 'ac', { kalemler, sevkId: f.sevkId, firma: f.firma.trim(), notlar: f.notlar.trim() })) {
+        if (await emirIsle(id, 'ac', { kalemler, sevkId: f.sevkId, firma: '', notlar: '' })) {
           kapat();
           if (donus) panelaDon(); else isEmirlerineGit();
         }
       } finally { mesgul.current = false; setBekliyor(false); }
     };
-    return html`<${NT.ui.Modal} baslik=${cevir('Yeni iş emri', 'New work order')} kapat=${kapat}
+    return html`<${NT.ui.Modal} genis baslik=${cevir('Yeni iş emri', 'New work order')} kapat=${kapat}
       alt=${html`<button class="d hayalet" onClick=${kapat}>${cevir('Vazgeç')}</button>
         <button type="submit" form=${'emir-' + id} class="d ana-d" disabled=${!gecerli || bekliyor}>${cevir('İş emrini aç', 'Create work order')}</button>`}>
       <form id=${'emir-' + id} class="modal-ic form-izgara" onSubmit=${kaydet}>
         ${sevk && html`<p class="s12" style="margin:0"><b>${sevk.no} · ${sevk.firma}</b></p>`}
-        ${kapaliNeden && html`<div class="s12"><${KapaliNeden} neden=${kapaliNeden} /></div>`}
-        <div class="s12 tz-emir-satirlar">${f.satirlar.map((x, i) => {
-          const urun = H.urunBul(d, x.urun);
-          const st = H.stok(d).dolu.get(H.kalemAnahtari(x));
-          const kendi = sevk ? H.kalemAdedi(sevk.kalemler, H.kalemAnahtari(x)) : 0;
-          const ayrilabilir = Math.max(0, (st?.kullanilabilir || 0) + kendi);
-          return html`<fieldset class="tz-emir-satir" key=${x.anahtar} data-sira=${i + 1}>
-            <legend>${cevir('Kalem', 'Item')} ${i + 1}</legend>
-            <label class="alan">${cevir('Yapılacak iş', 'Task')}
-              <select class="girdi" aria-label=${cevir('Yapılacak iş', 'Task') + ' ' + (i + 1)} value=${x.tur} onChange=${(e) => satirDegis(x.anahtar, { tur: e.target.value })}>
-                <option value="dolum">${emirTuru('dolum')}</option><option value="hazirla">${emirTuru('hazirla')}</option>
-              </select>
-            </label>
-            ${sevk ? html`<p style="margin:0;align-self:end">${kalemYazi(x)}</p>` : html`
-              <label class="alan">${cevir('Ürün')}
-                <select class="girdi" aria-label=${cevir('Ürün') + ' ' + (i + 1)} value=${x.urun} onChange=${(e) => satirDegis(x.anahtar, { urun: e.target.value, parti: '' })}>
-                  <option value="">${cevir('Seçin', 'Select')}</option>
-                  ${H.urunler(d, { hepsi: !!x.urun }).map((u) => html`<option value=${u.ad}>${u.ad}</option>`)}
-                </select>
-              </label>
-              ${urun?.partili && html`<label class="alan">${cevir('Parti')}
-                <input class="girdi" aria-label=${cevir('Parti') + ' ' + (i + 1)} value=${x.parti} onInput=${(e) => satirDegis(x.anahtar, { parti: e.target.value })} list=${'emir-parti-' + x.anahtar} placeholder="Batch #21" required />
-                <datalist id=${'emir-parti-' + x.anahtar}>${H.partiler(d, x.urun).map((p) => html`<option value=${p} />`)}</datalist>
-              </label>`}
-              <label class="alan">${cevir('Ambalaj')}
-                <select class="girdi" aria-label=${cevir('Ambalaj') + ' ' + (i + 1)} value=${x.ambalaj} onChange=${(e) => satirDegis(x.anahtar, { ambalaj: e.target.value })}>
-                  <option value="">${cevir('Seçin', 'Select')}</option>
-                  ${H.ambalajlar(d, { hepsi: !!x.ambalaj }).map((a) => html`<option value=${a.id}>${a.ad}</option>`)}
-                </select>
-              </label>`}
-            <label class="alan">${cevir('Adet')}<input class="girdi" aria-label=${cevir('Adet') + ' ' + (i + 1)} type="number" min="1" max=${sevk ? kendi : null} step="1" value=${x.adet} onInput=${(e) => satirDegis(x.anahtar, { adet: e.target.value })} required /></label>
-            ${x.tur === 'hazirla' && x.urun && x.ambalaj && html`<p class="soluk kucuk tz-emir-stok">${cevir('Ayrılabilir stok', 'Available stock')} · ${ayrilabilir}</p>`}
-            ${f.satirlar.length > 1 && !sevk && html`<button type="button" class="d hayalet kucuk-d tz-emir-sil" aria-label=${cevir('Kalemi kaldır', 'Remove item') + ' ' + (i + 1)}
-              onClick=${() => setF((p) => ({ ...p, satirlar: p.satirlar.filter((y) => y.anahtar !== x.anahtar) }))}><${Ikon} ad="kapat" boyut=${14} /></button>`}
-          </fieldset>`;
-        })}
+        <div class="s12 tz-emir-satirlar">${f.satirlar.map((x, i) => html`<${EmirKalemi} key=${x.anahtar} x=${x} sira=${i + 1} sevk=${sevk} k=${kaynaklar[i]} stokHata=${acikIbc.hata}
+          degis=${(v) => satirDegis(x.anahtar, v)}
+          sil=${f.satirlar.length > 1 && !sevk ? () => setF((p) => ({ ...p, satirlar: p.satirlar.filter((y) => y.anahtar !== x.anahtar) })) : null} />`)}
           ${!sevk && html`<button type="button" class="d kucuk-d" onClick=${() => setF((p) => ({ ...p, satirlar: [...p.satirlar, bosSatir({ tur: p.satirlar.at(-1)?.tur })] }))}>
             <${Ikon} ad="arti" boyut=${14} />${cevir('Kalem ekle')}</button>`}
         </div>
-        ${!sevk && html`<label class="alan s12">${cevir('Alıcı firma (isteğe bağlı)', 'Recipient company (optional)')}
-          <input class="girdi" value=${f.firma} onInput=${s('firma')} />
-        </label>`}
-        <label class="alan s12">${cevir('Not (isteğe bağlı)')}<textarea class="girdi" rows="2" value=${f.notlar} onInput=${s('notlar')} /></label>
+        ${kapaliNeden && html`<div class="s12"><${KapaliNeden} neden=${kapaliNeden} /></div>`}
       </form>
     <//>`;
   }
@@ -766,10 +901,12 @@
       <ul class="tz-emir-satir-listesi">${satirlar.map((x) => {
         const dolum = x.dolumId && d.kayit('dolum', x.dolumId);
         return html`<li key=${x.id} data-satir=${x.id}>
-          <${Sise} litre=${H.sevkLitre(d, [{ ...x, adet: 1 }])} boyut=${0.8} />
+          <${Kap} id=${x.ambalaj} boyut=${0.8} />
           <span class="tz-sise-cip"><b>${x.adet}</b>${kalemYazi(x)}</span>
           <span class="soluk kucuk">${emirTuru(x.tur)}</span>
           <span class="rozet">${satirDurumu(d, x)}</span>
+          ${x.dolumTuru && html`<span class="kucuk tz-emir-kaynak">${x.kaynakKap && html`<${Kap} id=${x.kaynakKap.ambalaj} boyut=${0.55} />`}${cevir('Kaynak')} · <b>${H.emirKaynagi(d, x)}</b></span>`}
+          ${x.kalemNot && html`<span class="kucuk tz-emir-kalem-notu">${cevir('Not')} · ${x.kalemNot}</span>`}
           ${x.istenenAdet && html`<span class="kucuk tz-emir-fark">${NT.dil.m('İstenen {0}, doldurulan {1}', x.istenenAdet, x.adet)} · ${x.adetAciklama || ''}</span>`}
           ${x.durum === 'ustlenildi' && x.tur === 'dolum' && benim(x) && html`<button class="d ana-d kucuk-d" onClick=${() => sihirbazAc(DolumSihirbazi, { emir: x })}>${cevir('Dolumu yap', 'Do the filling')}</button>`}
           ${dolum && !dolum._silindi && html`<button class="d kucuk-d" onClick=${() => F.kayitAc('dolum', dolum)}>${dolum.no}</button>`}
@@ -876,6 +1013,7 @@
     { ad: 'Numune gönder', en: 'Ship samples', alt: 'Raftan gönderi', ikon: 'sevk', tus: 'S', B: GonderSihirbazi, yonetim: true },
     { ad: 'ORÜSAN’a Gönderildi', en: 'Shipped to ORÜSAN', alt: 'Lab Analizi', ikon: 'sevk', tus: 'L', fn: () => F.ac(F.LabSevkFormu), yonetim: true },
     { ad: 'Şişe geldi', alt: 'Boş ambalaj alımı', ikon: 'alim', tus: 'A', B: AlimSihirbazi },
+    { ad: 'Dışarıdan numune geldi', alt: 'Başka firmanın kabı: IBC, varil, şişe', ikon: 'kutu', tus: 'D', fn: () => F.ac(F.DisNumuneFormu) },
     { ad: 'Boş Kap Çıkışı', en: 'Empty Container Withdrawal', alt: 'Raftan boş kap alındı', ikon: 'sevk', tus: 'C', fn: () => F.ac(F.BosCikisFormu) },
     { ad: 'Raf sayımı', alt: 'Say, farkları düzelt', ikon: 'sayim', tus: 'R', B: SayimSihirbazi },
   ];
@@ -1018,6 +1156,9 @@
     for (const r of d.kayitlar('sayim')) l.push(H.bosCikisMi(r)
       ? { c: 'bosCikis', ikon: 'sevk', r, tarih: r.tarih, metin: html`<b>${-r.fark} × ${amb(r.ambalaj)}</b> · ${cevir('Boş Kap Çıkışı', 'Empty Container Withdrawal')} · ${r.kisi}${r.neden && html` <span class="soluk">· ${r.neden}</span>`}`,
         miktar: r.fark, tur: 'eksi' }
+      : H.disNumuneMi(r)
+      ? { c: 'dis', ikon: 'kutu', r, tarih: r.tarih, metin: html`<b>${kalemYazi(r)}</b> · ${cevir('Dışarıdan gelen numune')}${!personelSunumu && r.firma ? ' · ' + r.firma : ''}${r.kisi ? html` <span class="soluk">· ${r.kisi}</span>` : ''}`,
+        miktar: `+${H.litreYazi(sayi(r.litre))}`, tur: 'arti' }
       : r.tur === 'acik'
       ? { c: 'sayim', r, tarih: r.tarih, metin: html`${cevir("Sayım:")} <b>${r.urun} ${r.parti || ''} ${amb(r.ambalaj)}</b> ${cevir("açık kap")} ${H.litreYazi(sayi(r.onceki))} → ${H.litreYazi(sayi(r.litre))}`, miktar: cevir('açık', 'open'), tur: 'notr' }
       : { c: 'sayim', r, tarih: r.tarih, metin: html`${cevir("Sayım:")} <b>${r.tur === 'bos' ? amb(r.ambalaj) + ' ' + cevir('boş', 'empty') : `${r.urun} ${r.parti || ''} ${amb(r.ambalaj)}`}</b> ${r.onceki} → ${r.sayilan}`, miktar: `${r.fark > 0 ? '+' : ''}${r.fark}`, tur: r.fark > 0 ? 'arti' : 'eksi' });
@@ -1031,7 +1172,7 @@
   }
   const hareketAc = ({ c, r }) => ['sayim', 'acik'].includes(c)
     ? E.defterAc(r.tur === 'bos' ? { bos: true, ambalaj: r.ambalaj } : r)
-    : F.kayitAc(c, r);
+    : F.kayitAc(c === 'dis' ? 'disNumune' : c, r);
   const bosCikisArama = (r) => H.bosCikisMi(r) ? `${amb(r.ambalaj)} ${r.kisi} ${r.neden || ''}` : '';
   function HareketSatiri({ h }) {
     return html`<li onClick=${h.c === 'cikis' ? undefined : () => hareketAc(h)} style=${h.c === 'cikis' ? 'cursor:default' : ''}>
@@ -1046,7 +1187,7 @@
     const st = H.stok(d);
     const ambalajlar = H.ambalajlar(d);
     const dolu = [...st.dolu.values()];
-    const hazir = dolu.reduce((t, x) => t + Math.max(0, x.mevcut), 0);
+    const hazir = dolu.reduce((t, x) => t + (H.buyukKap(x.ambalaj) ? 0 : Math.max(0, x.mevcut)), 0); // IBC ve varil gönderilecek numune değildir
     const bos = ambalajlar.reduce((t, a) => t + Math.max(0, st.bos.get(a.id)?.mevcut ?? 0), 0);
     const yolda = d.kayitlar('sevk').filter((s) => s.durum !== 'Gönderildi' && H.sevkEtkili(s)).sort((a, x) => (a.tarih < x.tarih ? -1 : 1));
     const uyarilar = [...st.urunAmbalaj.values()].filter((t) => t.alarm && t.durum !== 'iyi' && (t.durum !== 'yok' || (t.sonDolum || '') >= gunEkle(bugun(), -365)));
@@ -1069,7 +1210,6 @@
   function GenelBakis() {
     const d = depo();
     const { st, ambalajlar, dolu, uyarilar, bosIzleniyor } = rafOzeti(d);
-    const litre = (id) => H.ambalajlar(d, { hepsi: true }).find((a) => a.id === id)?.litre;
     const yolda = d.kayitlar('sevk').filter((s) => s.durum !== 'Gönderildi' && H.sevkEtkili(s)).sort((a, x) => (a.tarih < x.tarih ? -1 : 1));
 
     const urunler = H.urunler(d, { hepsi: true });
@@ -1082,11 +1222,17 @@
     }).filter((g) => g.satirlar.length);
     const digerAdlar = new Set(partililer.map((u) => u.ad));
     const diger = [...new Set(dolu.filter((x) => !digerAdlar.has(x.urun) && gorunur(x)).map((x) => x.urun))].sort(trSirala)
-      .map((ad) => ({ ad, duz: true, kalemler: dolu.filter((x) => x.urun === ad && gorunur(x)) }));
-    const siraAmb = new Map(ambalajlar.map((a, i) => [a.id, i]));
+      .flatMap((ad) => {
+        // Partisiz üründe dışarıdan gelen kap (örn. OYKA) kendi malımızdan ayrı satırda durur.
+        const kalemler = dolu.filter((x) => x.urun === ad && gorunur(x));
+        return [...new Set(kalemler.map((x) => x.parti || ''))].sort(trSirala).map((p) => ({ ad: p ? `${ad} · ${p}` : ad, duz: true, kalemler: kalemler.filter((x) => (x.parti || '') === p) }));
+      });
+    const siraAmb = new Map(H.ambalajlar(d, { hepsi: true }).map((a, i) => [a.id, i]));
     const Satir = ({ s }) => html`<div class="tz-raf-satir"><span class=${'ad' + (s.duz ? ' duz' : '')}>${s.ad}</span>
-      <div class="tz-yuvalar">${[...s.kalemler].sort((a, x) => (siraAmb.get(a.ambalaj) ?? 99) - (siraAmb.get(x.ambalaj) ?? 99)).map((x) => html`<button class="tz-yuva" title=${NT.dil.m("{0} {1} {2}: rafta {3} tam kap{4}{5}. Geçmiş için tıklayın.", x.urun, x.parti, amb(x.ambalaj), x.mevcut, x.acikL > 0 ? ` + ${cevir('açık kap')} ${H.litreYazi(x.acikL)}${x.acikAciklama ? ' (' + x.acikAciklama + ')' : ''}` : '', x.rezerve ? `, ${x.rezerve} ${cevir('rezerve', 'reserved')}` : '')} onClick=${() => E.defterAc(x)}>
-        <span class=${'rozet-n' + (x.mevcut < 0 ? ' eksi' : '')}>${x.mevcut}</span><${Sise} litre=${litre(x.ambalaj)} boyut=${0.9} /><span class="a">${amb(x.ambalaj)}</span>${x.acikL > 0 && html`<span class="r acik">${cevir("+ açık")} ${H.litreYazi(x.acikL)}</span>`}${x.rezerve > 0 && html`<span class="r">${x.rezerve} ${cevir("ayrıldı")}</span>`}
+      <div class="tz-yuvalar">${[...s.kalemler].sort((a, x) => (siraAmb.get(a.ambalaj) ?? 99) - (siraAmb.get(x.ambalaj) ?? 99)).map((x) => H.buyukKap(x.ambalaj) ? html`<button class="tz-yuva buyuk" title=${NT.dil.m("{0}: {1} kaldı. Geçmiş için tıklayın.", kalemYazi(x), H.litreYazi(H.kalanLitre(d, x)))} onClick=${() => E.defterAc(x)}>
+        <span class=${'rozet-n' + (x.mevcut < 0 ? ' eksi' : '')}>${x.mevcut < 0 ? x.mevcut : x.mevcut + (x.acikL > 0 ? 1 : 0)}</span><${Kap} id=${x.ambalaj} boyut=${1.25} /><span class="a">${amb(x.ambalaj)}</span><span class="r acik">${NT.dil.m('{0} kaldı', H.litreYazi(H.kalanLitre(d, x)))}</span>
+      </button>` : html`<button class="tz-yuva" title=${NT.dil.m("{0} {1} {2}: rafta {3} tam kap{4}{5}. Geçmiş için tıklayın.", x.urun, x.parti, amb(x.ambalaj), x.mevcut, x.acikL > 0 ? ` + ${cevir('açık kap')} ${H.litreYazi(x.acikL)}${x.acikAciklama ? ' (' + x.acikAciklama + ')' : ''}` : '', x.rezerve ? `, ${x.rezerve} ${cevir('rezerve', 'reserved')}` : '')} onClick=${() => E.defterAc(x)}>
+        <span class=${'rozet-n' + (x.mevcut < 0 ? ' eksi' : '')}>${x.mevcut}</span><${Kap} id=${x.ambalaj} boyut=${0.9} /><span class="a">${amb(x.ambalaj)}</span>${x.acikL > 0 && html`<span class="r acik">${cevir("+ açık")} ${H.litreYazi(x.acikL)}</span>`}${x.rezerve > 0 && html`<span class="r">${x.rezerve} ${cevir("ayrıldı")}</span>`}
       </button>`)}</div></div>`;
 
     const sira = (a, x) => (siraAmb.get(a.ambalaj) ?? 99) - (siraAmb.get(x.ambalaj) ?? 99);
@@ -1111,7 +1257,7 @@
           ${(raf.length > 0 || diger.length > 0) && html`<h2 class="tz-ara-baslik">${cevir("Dolu numune stok")}</h2>`}
           ${/* Personel de kap görselli rafı görür (sekreter kararı 2026-11-13: sıkı liste değil). */''}
           ${raf.map((g) => html`<div class="tz-urun">
-            <div class="tz-urun-bas"><h3>${g.u.ad}</h3><span class="toplam">${g.satirlar.reduce((t, s) => t + s.kalemler.reduce((a, x) => a + x.mevcut, 0), 0)} ${cevir("şişe ·")} ${g.satirlar.length} ${cevir("parti")}</span>
+            <div class="tz-urun-bas"><h3>${g.u.ad}</h3><span class="toplam">${g.satirlar.reduce((t, s) => t + s.kalemler.reduce((a, x) => a + (H.buyukKap(x.ambalaj) ? 0 : x.mevcut), 0), 0)} ${cevir("şişe ·")} ${g.satirlar.length} ${cevir("parti")}</span>
               <span class="sag">${uyarilar.filter((t) => t.urun === g.u.ad).map((t) => html`<span class=${'tz-alarm ' + t.durum}><${Ikon} ad="uyari" />${amb(t.ambalaj)}${cevir(": toplam")} ${t.mevcut}</span>`)}</span></div>
             <div class="tz-raf-izgara">${g.satirlar.map((s) => html`<${Satir} s=${s} />`)}</div>
           </div>`)}
@@ -1165,7 +1311,7 @@
     const [q, setQ] = useState('');
     const [limit, setLimit] = useState(80);
     const tum = hareketler(d);
-    const sayilar = { dolum: 0, sevk: 0, alim: 0, sayim: 0, acik: 0, cikis: 0, bosCikis: 0 };
+    const sayilar = { dolum: 0, sevk: 0, alim: 0, sayim: 0, acik: 0, cikis: 0, bosCikis: 0, dis: 0 };
     for (const h of tum) sayilar[h.c]++;
     const liste = tum.filter((h) => (!tur || h.c === tur) && ara(`${h.r.no} ${h.r.urun || ''} ${h.r.parti || ''} ${personelSunumu ? '' : h.r.firma || h.r.tedarikci || ''} ${bosCikisArama(h.r)} ${(h.r.kalemler || []).map(kalemYazi).join(' ')}`, q));
     const gunler = [];
@@ -1176,7 +1322,7 @@
     const gunAdi = (t) => (t === bugun() ? cevir('Bugün') : t === gunEkle(bugun(), -1) ? cevir('Dün', 'Yesterday') : tarihYaz(t));
     return html`<div class="tz-selam"><div><h1>${cevir("Geçmiş")}</h1><p>${personelSunumu ? cevir('Dolumlar, şişe girişleri, sayımlar ve stok çıkışları.', 'Fillings, bottle intake, stocktakes and stock deductions.') : cevir("Tüm dolum, gönderi, şişe girişi ve sayımlar tek zaman çizgisinde. Bir satıra tıklayıp düzenleyebilir veya silebilirsiniz.")}</p></div></div>
       <div class="tz-cipler">
-        ${[['', 'Hepsi', tum.length], ['dolum', 'Dolum', sayilar.dolum], ...(personelSunumu ? [['cikis', cevir('Stok çıkışı', 'Stock deduction'), sayilar.cikis]] : [['sevk', 'Gönderi', sayilar.sevk]]), ['alim', 'Şişe girişi', sayilar.alim], ['sayim', 'Sayım', sayilar.sayim], ...(sayilar.bosCikis ? [['bosCikis', cevir('Boş Kap Çıkışı', 'Empty Container Withdrawal'), sayilar.bosCikis]] : []), ...(sayilar.acik ? [['acik', 'Açık kap', sayilar.acik]] : [])].map(([id, ad, n]) =>
+        ${[['', 'Hepsi', tum.length], ['dolum', 'Dolum', sayilar.dolum], ...(personelSunumu ? [['cikis', cevir('Stok çıkışı', 'Stock deduction'), sayilar.cikis]] : [['sevk', 'Gönderi', sayilar.sevk]]), ['alim', 'Şişe girişi', sayilar.alim], ['sayim', 'Sayım', sayilar.sayim], ...(sayilar.dis ? [['dis', 'Dışarıdan gelen numune', sayilar.dis]] : []), ...(sayilar.bosCikis ? [['bosCikis', cevir('Boş Kap Çıkışı', 'Empty Container Withdrawal'), sayilar.bosCikis]] : []), ...(sayilar.acik ? [['acik', 'Açık kap', sayilar.acik]] : [])].map(([id, ad, n]) =>
           html`<button class=${'tz-cip' + (tur === id ? ' secili' : '')} onClick=${() => setTur(id)}>${cevir(ad)}<span class="n">${n}</span></button>`)}
         <input class="girdi" style="max-width:320px;margin-left:8px;border-radius:99px" placeholder=${cevir("Ara…")} value=${q} onInput=${(e) => setQ(e.target.value)} />
         ${!personelSunumu && html`<span style="flex:1" /><span class="kucuk soluk">${cevir("Excel’e aktar:")}</span>
@@ -1209,12 +1355,12 @@
         if (h.c === 'cikis') continue;
         const r = h.r;
         if (ara(`${r.no} ${r.urun || ''} ${r.parti || ''} ${personelSunumu ? '' : [r.firma, r.takipNo, r.tedarikci, ...(r.siseler || []).map((x) => x.no)].filter(Boolean).join(' ')} ${bosCikisArama(r)} ${(r.kalemler || []).map(kalemYazi).join(' ')}`, q)) {
-          const tur = h.c === 'bosCikis' ? cevir('Boş Kap Çıkışı', 'Empty Container Withdrawal') : { dolum: 'Dolum', sevk: 'Gönderi', alim: 'Şişe', sayim: 'Sayım', acik: 'Açık kap' }[h.c];
+          const tur = h.c === 'bosCikis' ? cevir('Boş Kap Çıkışı', 'Empty Container Withdrawal') : { dolum: 'Dolum', sevk: 'Gönderi', alim: 'Şişe', sayim: 'Sayım', acik: 'Açık kap', dis: 'Dışarıdan' }[h.c];
           l.push({ tur, ad: html`${r.no} · ${h.metin}`, ek: tarihYaz(r.tarih), fn: () => hareketAc(h) });
         }
         if (l.length > 30) break;
       }
-      for (const x of H.stok(d).dolu.values()) if (x.mevcut > 0 && ara(`${x.urun} ${x.parti} ${amb(x.ambalaj)}`, q)) l.unshift({ tur: 'Raf', ad: `${x.urun} ${x.parti} · ${amb(x.ambalaj)}`, ek: NT.dil.m('{0} şişe', x.mevcut), fn: () => E.defterAc(x) });
+      for (const x of H.stok(d).dolu.values()) if ((x.mevcut > 0 || x.acikL > 0) && ara(`${x.urun} ${x.parti} ${amb(x.ambalaj)}`, q)) l.unshift({ tur: 'Raf', ad: `${x.urun} ${x.parti} · ${amb(x.ambalaj)}`, ek: H.buyukKap(x.ambalaj) || !x.mevcut ? H.litreYazi(H.kalanLitre(d, x)) : NT.dil.m('{0} şişe', x.mevcut), fn: () => E.defterAc(x) });
       return l.slice(0, 12);
     }, [q, d.surum]);
     const calistir = (x) => { setQ(''); setAcik(false); girdi.current?.blur(); x.fn && x.fn(); };

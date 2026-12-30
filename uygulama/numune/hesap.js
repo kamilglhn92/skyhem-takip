@@ -14,7 +14,11 @@
     { id: '5L', ad: '5 L', litre: 5 },
     { id: '10L', ad: '10 L', litre: 10 },
     { id: '20L', ad: '20 L', litre: 20 },
+    /* Büyük numune kapları (2.12): yalnız dolum kaynağıdır. Boş ambalaj stoku tutulmaz, dolum hedefi olmaz, müşteriye gönderilmez. */
+    { id: 'Varil', ad: 'Varil (200 L)', litre: 200, buyuk: true },
+    { id: 'IBC', ad: 'IBC (1000 L)', litre: 1000, buyuk: true },
   ];
+  const buyukKap = (id) => AMBALAJLAR.some((a) => a.id === id && a.buyuk);
   const URUNLER = [
     { ad: 'Ecosky 3103', partili: true, alarm: true, kritik: 5 },
     { ad: 'Ecosky 2801', partili: false, alarm: false, kritik: 5 },
@@ -54,6 +58,9 @@
   const labSevkMi = (s) => s.gonderimAmaci === 'lab';
   const musteriSevkleri = (depo) => depo.kayitlar('sevk').filter((s) => !labSevkMi(s));
   const bosCikisMi = (r) => r?.tur === 'bos' && r.islem === 'bos-cikis';
+  /* Dışarıdan gelen numune (2.12): başka bir firmanın gönderdiği dolu kap. Boş şişe ve üretim stokuna dokunmaz.
+     Tam dolu geldiyse `fark` kap sayısı kadar artar; kısmen doluysa fark 0 kalır ve `litre` açık kap olarak başlar. */
+  const disNumuneMi = (r) => r?.tur === 'dis' && r.islem === 'dis-numune';
   function fiiliTarihGecerli(tarih) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(tarih) || tarih > bugun()) return false;
     const gun = new Date(tarih + 'T00:00:00Z');
@@ -163,12 +170,13 @@
   }
   const anahtar = (urun, parti, ambalaj) => `${urun}|${parti || ''}|${ambalaj}`;
 
-  function ambalajlar(depo, { hepsi = false } = {}) {
+  /* hepsi: pasifler ve büyük kaplar dahil (ad ve litre aramak için). buyuk: seçim listesine IBC ve varil de girsin. */
+  function ambalajlar(depo, { hepsi = false, buyuk = false } = {}) {
     const kayitli = new Map(depo.kayitlar('ambalaj').map((r) => [r.id, r]));
-    const liste = AMBALAJLAR.map((a) => ({ kritik: 5, aktif: true, ...a, ...(kayitli.get(a.id) || {}), id: a.id }));
+    const liste = AMBALAJLAR.map((a) => ({ kritik: 5, aktif: true, ...a, ...(kayitli.get(a.id) || {}), id: a.id, buyuk: !!a.buyuk, ...(a.buyuk ? { ad: T_(a.ad) } : {}) }));
     for (const r of kayitli.values()) if (!AMBALAJLAR.some((a) => a.id === r.id)) liste.push({ kritik: 5, aktif: true, litre: 0, ad: r.id, ...r });
     liste.sort((a, b) => sayi(a.litre) - sayi(b.litre) || trSirala(a.ad, b.ad));
-    return hepsi ? liste : liste.filter((a) => a.aktif !== false);
+    return hepsi ? liste : liste.filter((a) => (a.buyuk ? buyuk : a.aktif !== false));
   }
   function ambalajAdi(depo, id) {
     return ambalajlar(depo, { hepsi: true }).find((a) => a.id === id)?.ad || id;
@@ -214,11 +222,12 @@
     }
     for (const r of depo.kayitlar('acik')) olaylar.push({ tarih: r.tarih, t: r._olusturma, tur: r.tur, r, kap: r });
     for (const r of depo.kayitlar('sayim')) if (r.tur === 'acik') olaylar.push({ tarih: r.tarih, t: r._olusturma, tur: 'sayim', r, kap: r });
+    for (const r of depo.kayitlar('sayim')) if (disNumuneMi(r) && !sayi(r.fark)) olaylar.push({ tarih: r.tarih, t: r._olusturma, tur: 'dis', r, kap: r });
     olaylar.sort((a, x) => (a.tarih < x.tarih ? -1 : a.tarih > x.tarih ? 1 : a.t - x.t));
     for (const o of olaylar) {
       const d = doluAl(o.kap.urun, o.kap.parti, o.kap.ambalaj);
       const kap = kapLitre.get(o.kap.ambalaj) || 0;
-      const log = { tarih: o.tarih, t: o.t, r: o.r, c: o.tur === 'al' ? 'dolum' : o.tur === 'sayim' ? 'sayim' : 'acik', adet: 0 };
+      const log = { tarih: o.tarih, t: o.t, r: o.r, c: o.tur === 'al' ? 'dolum' : ['sayim', 'dis'].includes(o.tur) ? 'sayim' : 'acik', adet: 0 };
       if (o.tur === 'al') {
         let kalan = o.litre, acilan = 0, biten = 0;
         while (kalan > 1e-9 && kap > 0) {
@@ -251,10 +260,19 @@
         if (d.acikL <= 1e-9) d.acikAciklama = '';
         if (o.r.aciklama) d.acikAciklama = o.r.aciklama;
         log.aciklama = M_('Sayım: açık kap {0} → {1}', litreYazi(once), litreYazi(d.acikL));
+      } else if (o.tur === 'dis') {
+        if (d.acikL <= 1e-9) d.acikTarih = o.tarih;
+        d.acikL = yuvarla(d.acikL + sayi(o.r.litre));
+        log.aciklama = disNumuneYazi(o.r);
       } else continue;
       log.acikSonra = d.acikL;
       d.acikLog.push(log);
     }
+  }
+  const disNumuneYazi = (r) => [T_('Dışarıdan gelen numune'), r.firma, litreYazi(sayi(r.litre))].filter(Boolean).join(' · ');
+  /* Bir kaptan geriye kalan toplam litre: tam kaplar + açık kap. */
+  function kalanLitre(depo, x) {
+    return yuvarla(Math.max(0, x?.mevcut || 0) * sayi(ambalajlar(depo, { hepsi: true }).find((a) => a.id === x?.ambalaj)?.litre) + (x?.acikL || 0));
   }
   /* Bir kaynaktan litre alınırsa ne olur? (sihirbaz önizlemesi) */
   function acikOnizleme(depo, kap, litre) {
@@ -286,7 +304,7 @@
     if (onbellek && onbellek.surum === depo.surum) return onbellek.deger;
 
     const amb = ambalajlar(depo, { hepsi: true });
-    const bos = new Map(amb.map((a) => [a.id, { ambalaj: a.id, alinan: 0, kullanilan: 0, duzeltme: 0, mevcut: 0, kritik: a.kritik }]));
+    const bos = new Map(amb.filter((a) => !a.buyuk).map((a) => [a.id, { ambalaj: a.id, alinan: 0, kullanilan: 0, duzeltme: 0, mevcut: 0, kritik: a.kritik }]));
     const bosAl = (id) => {
       if (!bos.has(id)) bos.set(id, { ambalaj: id, alinan: 0, kullanilan: 0, duzeltme: 0, mevcut: 0, kritik: 5 });
       return bos.get(id);
@@ -347,7 +365,7 @@
     }
     for (const t of urunAmbalaj.values()) {
       const u = urunMap.get(t.urun);
-      t.alarm = !!u?.alarm;
+      t.alarm = !!u?.alarm && !buyukKap(t.ambalaj);
       t.kritik = u?.kritik ?? 5;
       t.durum = durum(t.mevcut, t.kritik, t.alarm);
     }
@@ -404,6 +422,49 @@
   }
   const grupGorselleri = (depo, grup) => grupSatirlari(depo, grup).flatMap((x) => x.gorseller || []);
 
+  /* Emrin dolum kaynağı (2.12, Kamil isteği): emri veren seçer, dolumu yapan görür.
+     dolumTuru: 'acik' (açık kaptan) | 'tam' (büyük kaptan küçük kaba) | 'uretim' (IBC, varil, isotank…). Eski emirlerde yoktur. */
+  const emirKaynakAlanlari = (x) => x.tur === 'dolum' && ['acik', 'tam', 'uretim'].includes(x.dolumTuru) ? {
+    dolumTuru: x.dolumTuru,
+    ...(x.kaynakKap ? { kaynakTur: 'Numune', kaynakKap: { urun: x.kaynakKap.urun, parti: x.kaynakKap.parti || '', ambalaj: x.kaynakKap.ambalaj } }
+      : x.kaynakTur ? { kaynakTur: x.kaynakTur, kaynakNo: String(x.kaynakNo || '').trim() } : {}),
+  } : {};
+  function emirKaynagi(depo, e) {
+    if (!e?.dolumTuru) return '';
+    if (e.kaynakKap) return [e.kaynakKap.parti, ambalajAdi(depo, e.kaynakKap.ambalaj), e.dolumTuru === 'acik' ? T_('açık kap') : ''].filter(Boolean).join(' · ');
+    const k = DOLUM_KAYNAKLARI.find((x) => x.id === e.kaynakTur);
+    return k ? [T_(k.ad), e.kaynakNo].filter(Boolean).join(' · ') : T_('Üretimden');
+  }
+  /* Seçilen kaynak kaplar emirdeki miktara yeter mi? Yetmiyorsa nedeni ve ne yapılacağını döndürür. */
+  function emirKaynakHatasi(depo, satirlar) {
+    const litre = (id) => sayi(ambalajlar(depo, { hepsi: true }).find((a) => a.id === id)?.litre);
+    const gruplar = new Map();
+    for (const x of satirlar) {
+      if (x.tur !== 'dolum' || !x.kaynakKap || !x.ambalaj) continue;
+      if (x.kaynakKap.urun !== x.urun || (x.kaynakKap.parti || '') !== (x.parti || '')) return T_('Kaynak kabın ürünü veya partisi kalemle aynı değil. Kaynak kabı yeniden seçin.');
+      if (litre(x.kaynakKap.ambalaj) <= litre(x.ambalaj)) return T_('Doldurulacak ambalaj kaynak kaptan küçük olmalı. Daha küçük bir ambalaj ya da daha büyük bir kaynak seçin.');
+      const a = kalemAnahtari(x.kaynakKap);
+      const g = gruplar.get(a) || { kap: x.kaynakKap, litre: 0, tam: false };
+      g.litre = yuvarla(g.litre + sayi(x.adet) * litre(x.ambalaj));
+      g.tam = g.tam || x.dolumTuru === 'tam';
+      gruplar.set(a, g);
+    }
+    for (const g of gruplar.values()) {
+      const ad = [g.kap.urun, g.kap.parti, ambalajAdi(depo, g.kap.ambalaj)].filter(Boolean).join(' · ');
+      const o = acikOnizleme(depo, g.kap, g.litre);
+      if (!g.tam && g.litre > o.oncekiAcik + 1e-9) {
+        return M_('{0}: açık kapta {1} var, emirde {2} isteniyor. Adedi azaltın ya da “Büyük kaptan küçük kaba” ile dolu kap seçin.', ad, litreYazi(o.oncekiAcik), litreYazi(g.litre));
+      }
+      if (g.tam && o.acilan > o.ayrilabilir) {
+        return M_('{0}: raftan en fazla {1} alınabilir, emirde {2} isteniyor. Adedi azaltın ya da başka bir kap seçin.', ad,
+          litreYazi(o.oncekiAcik + o.ayrilabilir * litre(g.kap.ambalaj)), litreYazi(g.litre));
+      }
+    }
+    return '';
+  }
+  const BUYUK_GONDERILMEZ = ['IBC ve varil müşteriye numune olarak gönderilemez. Önce içinden küçük kaba dolum yapın, o kabı gönderin.',
+    'An IBC or drum cannot be shipped to a customer as a sample. Fill a small container from it first, then ship that container.'];
+
   function emirYaz(depo, id, islem, veri = {}) {
     const hazirla = (d) => {
       const e = d.kayit('isemri', id);
@@ -413,18 +474,25 @@
         if (!emirAcabilir(d.kullanici)) hata('İş emri açma yetkiniz yok.', 'You do not have permission to create work orders.');
         if (e) return [];
         const satirlar = (veri.kalemler?.length ? veri.kalemler : [veri])
-          .map((x) => ({ tur: x.tur || veri.tur, urun: x.urun, parti: String(x.parti || '').trim(), ambalaj: x.ambalaj, adet: x.adet }));
+          .map((x) => ({ tur: x.tur || veri.tur, urun: x.urun, parti: String(x.parti || '').trim(), ambalaj: x.ambalaj, adet: x.adet,
+            ...emirKaynakAlanlari({ ...x, tur: x.tur || veri.tur }), ...(String(x.kalemNot || '').trim() ? { kalemNot: String(x.kalemNot).trim() } : {}) }));
         for (const k of satirlar) {
+          if (buyukKap(k.ambalaj)) {
+            if (k.tur === 'hazirla') hata(...BUYUK_GONDERILMEZ);
+            hata('IBC ve varil yalnız dolum kaynağıdır, içine numune doldurulmaz. Daha küçük bir ambalaj seçin.', 'An IBC or drum is only a filling source; samples are not filled into it. Choose a smaller container.');
+          }
           if (!urunBul(d, k.urun) || !ambalajlar(d, { hepsi: true }).some((a) => a.id === k.ambalaj) ||
               (urunBul(d, k.urun).partili && !k.parti) || !Number.isSafeInteger(k.adet) || k.adet <= 0 ||
               !['dolum', 'hazirla'].includes(k.tur)) {
             hata('Ürün, parti, ambalaj ve adedi kontrol edin.', 'Check the product, batch, packaging and quantity.');
           }
         }
-        const anahtarlar = satirlar.map((k) => `${k.tur}|${kalemAnahtari(k)}`);
+        const anahtarlar = satirlar.map((k) => [k.tur, kalemAnahtari(k), k.kaynakKap ? kalemAnahtari(k.kaynakKap) : k.kaynakTur || '', k.kaynakNo || ''].join('|'));
         if (new Set(anahtarlar).size !== anahtarlar.length) {
           hata('Aynı ürün, parti ve ambalaj aynı iş için iki kez yazılmış.', 'The same product, batch and packaging is listed twice for the same task.');
         }
+        const kaynakHatasi = emirKaynakHatasi(d, satirlar);
+        if (kaynakHatasi) throw new Error(kaynakHatasi);
         const sevk = veri.sevkId ? d.kayit('sevk', veri.sevkId) : null;
         if (veri.sevkId) {
           const onceki = sevkEmirleri(d, veri.sevkId);
@@ -519,6 +587,10 @@
         hata('Boş şişe stoku değişti. Dolumu yeniden kontrol edin.', 'Empty bottle stock changed. Check the fill again.');
       }
       if (dolum.kaynakKap) {
+        const gelis = kapGelisTarihi(d, dolum.kaynakKap);
+        if (gelis && dolum.tarih < gelis) {
+          throw new Error(M_('Bu kap {0} tarihinde geldi; dolum tarihi ondan önce olamaz. Dolum tarihini düzeltin.', NT.c.tarihYaz(gelis)));
+        }
         const kaynak = acikOnizleme(d, dolum.kaynakKap, dolum.alinanLitre);
         if (kaynak.acilan > kaynak.ayrilabilir) {
           hata('Kaynakta kullanılabilir kap yetersiz. Ayrılmış kaplar kullanılamaz.', 'There are not enough available source containers. Reserved bottles cannot be used.');
@@ -557,6 +629,7 @@
       }
       if (!mevcut && eski) return [];
       const yeni = { ...eski, ...v };
+      if (op !== 'del' && sevkEtkili(yeni) && (yeni.kalemler || []).some((k) => buyukKap(k.ambalaj))) hata(...BUYUK_GONDERILMEZ);
       const emirler = sevkEmirleri(d, id);
       const baglanacak = [...new Set(emirIds)].map((id) => d.kayit('isemri', id));
       // 2026-11-16: raftaki numune iş emri olmadan da gönderilir. Seçilen hazır iş emirleri gönderiye bağlanır;
@@ -630,6 +703,71 @@
       // Çıkış, eski istemcilerde de aynı stok farkını oluşturur.
       if (!eski || eski.ambalaj !== ambalaj || eski.fark !== v.fark) Object.assign(v, { onceki, sayilan: onceki - adet });
       if (!eski) v.no = yeniNo(d, 'sayim', tarih);
+      return [{ c: 'sayim', k: id, op, v }];
+    });
+  }
+
+  const disNumuneKayitlari = (depo, kap) => depo.kayitlar('sayim').filter((r) => disNumuneMi(r) && kalemAnahtari(r) === kalemAnahtari(kap));
+  /* Kabın rafa ilk giriş tarihi: yalnız dışarıdan gelen kapta bilinir; aynı kalem başka yoldan da girdiyse '' döner. */
+  function kapGelisTarihi(depo, kap) {
+    const a = kalemAnahtari(kap);
+    if (depo.kayitlar('dolum').some((r) => kalemAnahtari(r) === a) || depo.kayitlar('sayim').some((r) => !['bos', 'dis'].includes(r.tur) && kalemAnahtari(r) === a)) return '';
+    return disNumuneKayitlari(depo, kap).map((r) => r.tarih).sort()[0] || '';
+  }
+  /* Dışarıdan gelen kap kullanıldı mı? İlk kullanan kaydın numarası döner. */
+  function kapKullanimi(depo, kap) {
+    const a = kalemAnahtari(kap);
+    return depo.kayitlar('dolum').find((r) => !r.gecmis && r.kaynakKap && kalemAnahtari(r.kaynakKap) === a)?.no
+      || depo.kayitlar('sevk').find((s) => sevkEtkili(s) && kalemAdedi(s.kalemler, a) > 0)?.no
+      || depo.kayitlar('isemri').find((e) => e.durum !== 'iptal' && (kalemAnahtari(e) === a || (e.kaynakKap && kalemAnahtari(e.kaynakKap) === a)))?.no
+      || depo.kayitlar('acik').find((r) => kalemAnahtari(r) === a)?.no
+      || depo.kayitlar('sayim').find((r) => !['bos', 'dis'].includes(r.tur) && kalemAnahtari(r) === a)?.no || '';
+  }
+  function disNumuneYaz(depo, id, veri, { mevcut = false, op = 'put' } = {}) {
+    return depo.numuneIslem((d) => {
+      const hata = (tr, en) => { throw new Error(NT.dil.t(tr, en)); };
+      const eski = d.kayit('sayim', id);
+      if (!mevcut && eski) return [];
+      if (mevcut && (!disNumuneMi(eski) || !!eski._silindi !== (op === 'undel'))) {
+        hata('Bu numune girişi artık düzenlenemiyor. Sayfayı yenileyip yeniden deneyin.', 'This sample entry can no longer be edited. Refresh the page and try again.');
+      }
+      const kullanan = mevcut ? kapKullanimi(d, eski) : '';
+      const kullanimHatasi = () => {
+        throw new Error(M_('Bu kap {0} kaydında kullanılmış; miktarı değiştirilemez ve silinemez. Kalan litreyi düzeltmek için Raf sayımını kullanın.', kullanan));
+      };
+      if (op === 'del') {
+        if (kullanan) kullanimHatasi();
+        return [{ c: 'sayim', k: id, op }];
+      }
+      const acikVar = (k) => (stok(d).dolu.get(kalemAnahtari(k))?.acikL || 0) > 1e-9;
+      const cakisma = () => hata('Bu adla açık bir kap zaten rafta. İki kabın karışmaması için parti adını ayırın (örn. OYKA 2).', 'An open container with this name is already on the shelf. Use a different batch name so the two do not mix (e.g. OYKA 2).');
+      if (op === 'undel') {
+        if (!sayi(eski.fark) && acikVar(eski)) cakisma();
+        return [{ c: 'sayim', k: id, op }];
+      }
+      const metin = (k) => String(veri[k] ?? '').trim();
+      const kap = ambalajlar(d, { hepsi: true }).find((a) => a.id === veri.ambalaj);
+      const adet = Number(veri.adet), litre = yuvarla(sayi(veri.litre)), hacim = sayi(kap?.litre);
+      if (!urunBul(d, veri.urun)) hata('Gelen numunenin ürününü seçin.', 'Choose the product of the received sample.');
+      if (!metin('parti')) hata('Bu kabı kendi malımızdan ayırmak için parti adı yazın (örn. OYKA).', 'Enter a batch name to keep this container separate from our own stock (e.g. OYKA).');
+      if (metin('parti').includes('|')) hata('Parti adında | işareti kullanmayın.', 'Do not use the | character in the batch name.');
+      if (!(hacim > 0)) hata('Numunenin geldiği kabı seçin.', 'Choose the container the sample came in.');
+      if (!Number.isSafeInteger(adet) || adet < 1) hata('Kap adedini 1 veya daha büyük bir tam sayı yazın.', 'Enter the number of containers as a whole number of 1 or more.');
+      if (!(litre > 0) || litre > hacim * adet + 1e-9) {
+        throw new Error(M_('İçindeki miktar 0’dan büyük, en fazla {0} olmalı. Litreyi düzeltin ya da daha büyük bir kap seçin.', litreYazi(hacim * adet)));
+      }
+      const dolu = litre >= hacim * adet - 1e-9;
+      if (!dolu && adet > 1) hata('Kısmen dolu kapları tek tek girin: adedi 1 yapıp içindeki litreyi yazın.', 'Enter partly filled containers one by one: set the quantity to 1 and enter the litres inside.');
+      if (!metin('kisi')) hata('Numuneyi teslim alan kişiyi seçin.', 'Choose who received the sample.');
+      if (!fiiliTarihGecerli(veri.tarih)) hata('Geliş tarihini kontrol edin; ileri bir tarih olamaz.', 'Check the arrival date; it cannot be in the future.');
+      const v = { tur: 'dis', islem: 'dis-numune', tarih: veri.tarih, urun: veri.urun, parti: metin('parti'), ambalaj: veri.ambalaj,
+        fark: dolu ? adet : 0, litre, kisi: metin('kisi'), neden: 'Dışarıdan gelen numune', firma: metin('firma'), notlar: metin('notlar') };
+      if (!mevcut && !v.firma) hata('Numuneyi gönderen firmayı yazın.', 'Enter the company that sent the sample.');
+      if (kullanan && (['tarih', 'fark', 'litre'].some((k) => eski[k] !== v[k]) || kalemAnahtari(eski) !== kalemAnahtari(v))) kullanimHatasi();
+      if (!dolu && !(eski && !sayi(eski.fark) && kalemAnahtari(eski) === kalemAnahtari(v)) && acikVar(v)) cakisma();
+      // Personel görünümünde firma ve not gelmez; düzenlerken boş değerle silinmesinler.
+      if (mevcut && veri.gizliAlanlar) { delete v.firma; delete v.notlar; }
+      if (!eski) v.no = yeniNo(d, 'sayim', veri.tarih);
       return [{ c: 'sayim', k: id, op, v }];
     });
   }
@@ -733,7 +871,10 @@
       for (const r of kayit('isemri')) if (ayni(r) && emirRezerve(r)) {
         h.push({ tarih: r.tarih, t: r._olusturma, c: 'isemri', r, adet: 0, rezerve: r.adet, aciklama: r.firma || NT.dil.t('Gönderime hazırlama', 'Shipment preparation') });
       }
-      for (const r of kayit('sayim')) if (r.tur !== 'bos' && r.tur !== 'acik' && ayni(r)) h.push({ tarih: r.tarih, t: r._olusturma, c: 'sayim', r, adet: sayi(r.fark), aciklama: r.neden || 'Sayım düzeltmesi' });
+      for (const r of kayit('sayim')) {
+        if (['bos', 'acik'].includes(r.tur) || !ayni(r) || (disNumuneMi(r) && !sayi(r.fark))) continue; // kısmen dolu gelen kap acikLog'dadır
+        h.push({ tarih: r.tarih, t: r._olusturma, c: 'sayim', r, adet: sayi(r.fark), aciklama: disNumuneMi(r) ? disNumuneYazi(r) : r.neden || 'Sayım düzeltmesi' });
+      }
       // Açık kap hareketleri (bu kaptan alınanlar, tamamlama, atık, açık kap sayımı)
       for (const x of stok(depo).dolu.get(anahtar(urun, parti, ambalaj))?.acikLog || []) h.push({ ...x });
     }
@@ -768,7 +909,7 @@
       for (const [g, l] of gruplar) {
         s += `• *${g}:*\n`;
         l.sort((a, b) => (sira.get(a.ambalaj) ?? 99) - (sira.get(b.ambalaj) ?? 99));
-        for (const d of l) s += `   ${ad(d.ambalaj)} ➔ ${d.mevcut} adet${d.acikL > 0 ? ` + açık kap ${litreYazi(d.acikL)}` : ''}\n`;
+        for (const d of l) s += buyukKap(d.ambalaj) ? `   ${ad(d.ambalaj)} ➔ ${litreYazi(kalanLitre(depo, d))} kaldı\n` : `   ${ad(d.ambalaj)} ➔ ${d.mevcut} adet${d.acikL > 0 ? ` + açık kap ${litreYazi(d.acikL)}` : ''}\n`;
       }
       return s;
     };
@@ -880,6 +1021,7 @@
     kisaAd, anahtar, ambalajlar, ambalajAdi, urunler, urunBul, varsayilanlariYaz, stok, bosMevcut, doluMevcut,
     sevkKontrol, yeniNo, partiler, sonrakiParti, partiNo, defter, whatsappMetni, eskiVeriyiAktar, yedek, yedektenYukle,
     acikOnizleme, kaynakKaplar, litreYazi, bosCikisMi, bosCikisYaz, fiiliTarihGecerli,
+    buyukKap, kalanLitre, disNumuneMi, disNumuneYaz, disNumuneYazi, kapKullanimi, emirKaynagi, emirKaynakHatasi,
     emirAcabilir, emirAcik, emirRezerve, emirSevkeHazir, emirYaz, emirGrubu, emirGruplari, grupSatirlari, grupGorselleri, sevkEmirleri, sevkYaz, dolumYaz, kalemAnahtari, kalemAdedi,
     siseSlotlari, siseTemizle, siseBul, sevkEtkili, labSevkMi, labSevkYaz, musteriSevkleri, sevkLitre, firmaBilgisi, ulkeler, ulkeIngilizce, ulkeTelefonlari, telefonCoz, telefonBirlestir, ulkeIso,
   };

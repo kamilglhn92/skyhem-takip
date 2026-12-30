@@ -47,6 +47,10 @@
       : [['Rafta (tam kap)', mevcut], ...(kalem?.acikL > 0 || kalem?.acilan ? [['Açık kap', H.litreYazi(kalem.acikL || 0)]] : []),
         ['Doldurulan', kalem?.doldurulan ?? 0], ['Gönderilen', kalem?.gonderilen ?? 0], ['Ayrılmış', kalem?.rezerve ?? 0]];
     const acikVar = !bosMu && kalem?.acikL > 0;
+    // IBC ve varil yalnız dolum kaynağıdır: gönderilmez, doldurulmaz; tek işi içinden küçük kaba almaktır.
+    const buyuk = !bosMu && H.buyukKap(hedef.ambalaj);
+    const kalan = buyuk ? H.kalanLitre(d, kalem) : 0;
+    if (buyuk) ozet.splice(0, ozet.length, ['Kalan', H.litreYazi(kalan)], ['Rafta (tam kap)', mevcut], ['Açık kap', H.litreYazi(kalem?.acikL || 0)]);
     return html`<${Modal} genis baslik=${baslik} kapat=${kapat}
       sag=${bosMu ? kalem && html`<${StokRozeti} durum=${kalem.durum} />` : (() => {
         const t = st.urunAmbalaj.get(`${hedef.urun}|${hedef.ambalaj}`);
@@ -54,27 +58,30 @@
       })()}
       alt=${html`<div class="sol"><button class="d" onClick=${() => F.sayim(hedef)}><${Ikon} ad="sayim" />${cevir("Sayım düzelt")}</button></div>
         ${bosMu ? html`<button class="d" onClick=${() => { kapat(); eylem('alim', { ambalaj: hedef.ambalaj }); }}><${Ikon} ad="alim" />${cevir("Şişe geldi")}</button>`
-          : !personel && html`<button class="d" onClick=${() => { kapat(); eylem('sevk', { sepet: [{ urun: hedef.urun, parti: hedef.parti || '', ambalaj: hedef.ambalaj, adet: 1 }] }); }}><${Ikon} ad="sevk" />${cevir("Numune gönder", "Ship samples")}</button>`}
-        ${!personel && H.emirAcabilir(d.kullanici) && html`<button class="d ana-d" onClick=${() => { kapat(); eylem('dolum', { urun: hedef.urun || H.urunler(d)[0]?.ad || '', parti: hedef.parti || '', ambalaj: hedef.ambalaj }); }}><${Ikon} ad="dolum" />${cevir("Dolum iş emri", "Fill work order")}</button>`}`}>
+          : !personel && !buyuk && html`<button class="d" onClick=${() => { kapat(); eylem('sevk', { sepet: [{ urun: hedef.urun, parti: hedef.parti || '', ambalaj: hedef.ambalaj, adet: 1 }] }); }}><${Ikon} ad="sevk" />${cevir("Numune gönder", "Ship samples")}</button>`}
+        ${buyuk ? !personel && H.emirAcabilir(d.kullanici) && kalan > 0 && html`<button class="d ana-d" onClick=${() => { kapat(); eylem('dolum', { urun: hedef.urun, parti: hedef.parti || '',
+            dolumTuru: kalem.acikL > 0 ? 'acik' : 'tam', kaynakTur: 'Numune', kaynakKap: { urun: hedef.urun, parti: hedef.parti || '', ambalaj: hedef.ambalaj } }); }}><${Ikon} ad="dolum" />${cevir("Buradan dolum emri aç")}</button>`
+          : !personel && H.emirAcabilir(d.kullanici) && html`<button class="d ana-d" onClick=${() => { kapat(); eylem('dolum', { urun: hedef.urun || H.urunler(d)[0]?.ad || '', parti: hedef.parti || '', ambalaj: hedef.ambalaj }); }}><${Ikon} ad="dolum" />${cevir("Dolum iş emri", "Fill work order")}</button>`}`}>
       <div class="modal-ic">
         <div class="defter-ozet">${ozet.map(([ad, n], i) => html`<div class=${i === 0 ? 'ana-sayi' : ''}><span>${cevir(ad)}</span><b>${n}</b></div>`)}</div>
         ${acikVar && html`<div class="uyari-kutu bilgi acik-kap-kutu"><${Ikon} ad="kutu" /><span style="flex:1">
             <b>${cevir("Açık kap: içinde")} ${H.litreYazi(kalem.acikL)}</b> (${H.ambalajAdi(d, hedef.ambalaj)} ${cevir("kap")}${kalem.acikTarih ? NT.dil.m(", {0} tarihinden beri açık", tarihYaz(kalem.acikTarih)) : ''}).
-            Açık kap gönderilemez; üstü tamamlanır ya da daha küçük kaplara alınır.
+            ${' '}${buyuk ? cevir('IBC ve varil müşteriye gönderilmez; içinden küçük kaplara dolum yapılır.') : cevir('Açık kap gönderilemez; üstü tamamlanır ya da daha küçük kaplara alınır.')}
             ${kalem.acikAciklama && html`<br /><i>${kalem.acikAciklama}</i>`}
             <span style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
-              <button class="d kucuk-d" onClick=${() => F.acikIslem(hedef, 'tamamla')}><${Ikon} ad="dolum" boyut=${14} />${cevir("Üstünü tamamla")}</button>
+              ${!buyuk && html`<button class="d kucuk-d" onClick=${() => F.acikIslem(hedef, 'tamamla')}><${Ikon} ad="dolum" boyut=${14} />${cevir("Üstünü tamamla")}</button>`}
               <button class="d kucuk-d" onClick=${() => F.acikIslem(hedef, 'not')}><${Ikon} ad="kalem" boyut=${14} />${cevir("Açıklama")}</button>
               <button class="d kucuk-d tehlike" onClick=${() => F.acikIslem(hedef, 'atik')}><${Ikon} ad="cop" boyut=${14} />${cevir("Atığa ayır")}</button>
             </span></span></div>`}
         ${satirlar.length ? html`<ul class="tz-akis defter-akis">${satirlar.map((x) => {
           const bosCikis = x.c === 'sayim' && H.bosCikisMi(x.r);
-          const acilir = bosCikis || (['dolum', 'sevk', 'alim'].includes(x.c) && !(personel && x.c === 'sevk'));
+          const disNumune = x.c === 'sayim' && H.disNumuneMi(x.r);
+          const acilir = bosCikis || disNumune || (['dolum', 'sevk', 'alim'].includes(x.c) && !(personel && x.c === 'sevk'));
           const stokCikisi = personel && x.c === 'sevk';
           const tur = x.adet > 0 ? 'arti' : x.adet < 0 ? 'eksi' : 'notr';
-          const etiket = bosCikis ? cevir('Boş Kap Çıkışı', 'Empty Container Withdrawal') : cevir(TUR[x.c], x.c === 'isemri' ? 'Work order' : undefined);
-          return html`<li class=${acilir ? '' : 'sabit'} onClick=${() => acilir && F.kayitAc(bosCikis ? 'bosCikis' : x.c, x.r)}>
-            <span class=${'ik ' + x.c}><${Ikon} ad=${bosCikis ? 'sevk' : IKON[x.c] || x.c} /></span>
+          const etiket = bosCikis ? cevir('Boş Kap Çıkışı', 'Empty Container Withdrawal') : disNumune ? cevir('Dışarıdan gelen numune') : cevir(TUR[x.c], x.c === 'isemri' ? 'Work order' : undefined);
+          return html`<li class=${acilir ? '' : 'sabit'} onClick=${() => acilir && F.kayitAc(bosCikis ? 'bosCikis' : disNumune ? 'disNumune' : x.c, x.r)}>
+            <span class=${'ik ' + x.c}><${Ikon} ad=${bosCikis ? 'sevk' : disNumune ? 'kutu' : IKON[x.c] || x.c} /></span>
             <span class="ne">${stokCikisi ? cevir('Gönderim kaynaklı stok çıkışı', 'Stock deducted for shipment') : personel && x.c === 'alim' ? cevir('Şişe girişi') : x.aciklama}${x.rezerve ? html` <span class="rozet bilgi">${x.rezerve} ${cevir("ayrıldı")}</span>` : ''}
               <small>${tarihYaz(x.tarih)}${!stokCikisi && html` · ${etiket}${x.r.no ? ' · ' + x.r.no : ''}`}</small></span>
             <span class="defter-sag"><span class=${'miktar ' + tur}>${x.adet > 0 ? '+' : ''}${x.adet || '—'}</span><small>${cevir("bakiye")} ${x.bakiye}</small></span>

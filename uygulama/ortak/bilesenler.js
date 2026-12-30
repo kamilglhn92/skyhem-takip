@@ -678,7 +678,7 @@
     ekler: 'Ekler', fark: 'Fark', sayilan: 'Sayılan', neden: 'Neden', no: 'Kayıt no', ad: 'Ad', partili: 'Parti takibi', alarm: 'Stok alarmı',
     kritik: 'Kritik seviye', aktif: 'Aktif', etiketNotu: 'Etiket notu',
     ulke: 'Ülke', telefon: 'Telefon', irtibatDetay: 'Diğer iletişim', talepTarihi: 'Talep tarihi', sorumlu: 'Sorumlu', geriBildirim: 'Geri bildirim', numuneYeri: 'Numune noktası', iptal: 'İptal', iptalNeden: 'İptal nedeni', iptalTarihi: 'İptal tarihi', siseler: 'Şişe numaraları', gecmis: 'Açılış sayımından önce (stoka dahil değil)',
-    kargoBelge: 'Kargo gönderi belgesi', kaynakTur: 'Nereden dolduruldu', kaynakNo: 'Kaynak no / açıklama',
+    kargoBelge: 'Kargo gönderi belgesi', kaynakTur: 'Nereden dolduruldu', kaynakNo: 'Kaynak no / açıklama', litre: 'Litre',
   };
   /* Modüller kendi alanlarının yazılışını buraya ekleyebilir: NT.ui.DEGER_YAZ.kalemler = (v) => … */
   const DEGER_YAZ = {};

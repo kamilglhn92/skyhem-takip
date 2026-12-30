@@ -829,6 +829,7 @@
 
 /* İş emri satırları ve raftan gönderim (2026-11-16) */
 .tz-emir-satir-listesi { list-style: none; padding: 0; margin: 10px 0 4px; display: grid; gap: 6px; }
+.tz-emir-satir-listesi li:has(> .tz-emir-kaynak, > .tz-emir-kalem-notu):not(:last-child) { padding-bottom: 8px; border-bottom: 1px solid var(--cizgi); }
 .tz-emir-satir-listesi li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .tz-emir-satirlar { display: grid; gap: 10px; }
 .tz-emir-satir { position: relative; display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; border: 1px solid var(--cizgi, #d9e2dc); border-radius: 10px; padding: 10px 12px 12px; margin: 0; min-width: 0; }
@@ -844,6 +845,31 @@
 .tz-raf-kart .bilgi { display: flex; flex-direction: column; gap: 2px; min-height: 58px; }
 .tz-raf-kart .bilgi small { color: var(--soluk); }
 .tz-emir-satir-listesi .nt-sise { flex-shrink: 0; }
+/* İş emri formu 2.12: iş ve dolum türü şeridi, görselli kap kartları */
+.tz-emir-satir { gap: 14px; padding: 12px 14px 14px; }
+.tz-emir-alan.genis { grid-column: 1 / -1; }
+.tz-emir-alan > .ad { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+.tz-secenek-serit { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.tz-secenek-serit button { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 8px 12px; text-align: left; font: inherit; color: var(--murekkep); background: var(--yuzey2); border: 2px solid var(--cizgi); border-radius: 12px; cursor: pointer; }
+.tz-secenek-serit button > span { display: flex; flex-direction: column; min-width: 0; }
+.tz-secenek-serit small { color: var(--soluk); font-size: 12px; }
+.tz-secenek-serit button.secili { border-color: var(--ana); background: var(--ana-acik); }
+.tz-secenek-serit button:disabled { opacity: .5; cursor: not-allowed; }
+.tz-kap-kartlar { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+.tz-kap-kart { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 2px; min-width: 0; padding: 10px 8px; text-align: center; font: inherit; color: var(--murekkep); background: var(--yuzey2); border: 2px solid var(--cizgi); border-radius: 12px; cursor: pointer; }
+.tz-kap-kart .resim { display: flex; align-items: flex-end; justify-content: center; flex: 1; min-height: 60px; margin-bottom: 4px; }
+.tz-kap-kart b { font-size: 13.5px; overflow-wrap: anywhere; }
+.tz-kap-kart > span:not([class]) { font-size: 12.5px; color: var(--ikincil); }
+.tz-kap-kart small { font-size: 12px; font-weight: 700; color: var(--ana); }
+.tz-kap-kart .rozet-n { position: absolute; top: 6px; right: 6px; min-width: 24px; padding: 2px 7px; border-radius: 99px; font: 800 12px var(--yazi); background: var(--vurgu); color: var(--vurgu-yazi); }
+.tz-kap-kart .kose { position: absolute; top: 6px; left: 6px; color: var(--ana); }
+.tz-kap-kart.secili { border-color: var(--ana); background: var(--ana-acik); }
+.tz-kap-kart:disabled { opacity: .45; cursor: not-allowed; }
+.tz-secenek-serit button:not(:disabled):hover, .tz-kap-kart:not(:disabled):hover { border-color: var(--ana-cizgi); }
+.tz-secenek-serit button:focus-visible, .tz-kap-kart:focus-visible { outline: 2px solid var(--ana); outline-offset: 2px; }
+.tz-emir-kaynak, .tz-emir-kalem-notu { flex-basis: 100%; display: flex; align-items: center; gap: 6px; padding-left: 4px; color: var(--ikincil); overflow-wrap: anywhere; }
+.tz-akis .ik.dis { color: var(--ana); }
+.tz-yuva.buyuk { min-width: 92px; }
 .tz-raf-adet { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .tz-raf-adet .yuvar { width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--cizgi, #d9e2dc); background: var(--yuzey, #fff); color: inherit; font-size: 18px; line-height: 1; cursor: pointer; }
 .tz-raf-adet .yuvar:disabled { opacity: .4; cursor: default; }

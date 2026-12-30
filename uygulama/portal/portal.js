@@ -23,7 +23,7 @@
   function numuneOzet(d) {
     const H = NT.hesap;
     const st = H.stok(d);
-    const dolu = [...st.dolu.values()].reduce((t, x) => t + Math.max(0, x.mevcut), 0);
+    const dolu = [...st.dolu.values()].reduce((t, x) => t + (H.buyukKap(x.ambalaj) ? 0 : Math.max(0, x.mevcut)), 0);
     const yolda = d.kayitlar('sevk').filter((s) => s.durum !== 'Gönderildi' && H.sevkEtkili(s)).length;
     return [(NT.dil?.m("Rafta {0} dolu numune", dolu) ?? `Rafta ${dolu} dolu numune`), yolda ? (NT.dil?.m("{0} gönderi hazırlanıyor", yolda) ?? `${yolda} gönderi hazırlanıyor`) : (NT.dil?.t('Bekleyen gönderi yok') ?? 'Bekleyen gönderi yok')];
   }
